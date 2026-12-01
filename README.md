@@ -48,7 +48,7 @@ Next.js auth website ─────┘                              │
 │   └── web-auth/                    # Next.js registrasi/login saja (port 3000)
 ├── mobile_app/                      # Flutter owner app
 │   ├── lib/                          # Flutter source dan lapisan API/UI
-│   ├── assets/images/motorcycles/    # Ilustrasi carousel auth (placeholder)
+│   ├── assets/images/motorcycles/    # Foto carousel auth (katalog AHM, tugas kuliah)
 │   ├── tool/                         # Skrip regenerasi placeholder gambar
 │   └── test/                         # Widget/unit tests Flutter
 ├── prisma/
@@ -224,7 +224,7 @@ flutter pub get
 flutter run -d windows
 ```
 
-Aplikasi desktop otomatis memakai `http://localhost:3001/api/v1`. API harus hidup terlebih dahulu; jika belum ada `.env.mip.local`, siapkan dengan `./scripts/setup-local.ps1`. Dari halaman masuk, pilih **Daftar Akun Baru** untuk membuka halaman pendaftaran atau **Masuk Cepat (Akun Demo)** untuk masuk dengan akun demo. Akun demo memakai `demo@motorintelligence.com` / `DemoPass123`; tautan demo akan membuat akun tersebut secara otomatis hanya jika login gagal karena akun belum ada, dan tetap melewati autentikasi backend (tanpa bypass validasi). Data akun dan kendaraan demo tersimpan di database development lokal. Gambar carousel di `mobile_app/assets/images/motorcycles/` masih placeholder; regenerasi dengan `powershell -NoProfile -File mobile_app\tool\generate_placeholder_motorcycles.ps1` atau ganti dengan foto resmi yang sudah berlisensi.
+Aplikasi desktop otomatis memakai `http://localhost:3001/api/v1`. API harus hidup terlebih dahulu; jika belum ada `.env.mip.local`, siapkan dengan `./scripts/setup-local.ps1`. Dari halaman masuk, pilih **Daftar Akun Baru** untuk membuka halaman pendaftaran atau **Masuk Cepat (Akun Demo)** untuk masuk dengan akun demo. Akun demo memakai `demo@motorintelligence.com` / `DemoPass123`; tautan demo akan membuat akun tersebut secara otomatis hanya jika login gagal karena akun belum ada, dan tetap melewati autentikasi backend (tanpa bypass validasi). Data akun dan kendaraan demo tersimpan di database development lokal. Gambar carousel di `mobile_app/assets/images/motorcycles/` (`motorcycle_01-04.png`: PCX160, Vario 125, Scoopy, Genio) adalah foto katalog resmi **milik PT Astra Honda Motor** dari astra-honda.com, PNG transparan 1200x900, dipakai hanya untuk keperluan tugas kuliah (repo privat, bukan aplikasi publik); jangan dipakai komersial atau dipublikasikan tanpa izin pemiliknya. Skrip `mobile_app/tool/generate_placeholder_motorcycles.ps1` akan menimpa gambar ini dengan placeholder bila dijalankan.ps1` atau ganti dengan foto resmi yang sudah berlisensi.
 
 #### Menjalankan aplikasi di Android Emulator
 
@@ -398,7 +398,7 @@ Tampilan Flutter fitur pembeda (2026-12-01), mengikuti gambar referensi (latar p
 - **Checklist mingguan**, **Biaya perawatan**, **Bagikan riwayat servis** (tautan 7/30/90 hari + cabut + unduh PDF lewat dialog simpan), **Foto bukti servis** (pilih file JPG/PNG/WebP, maks 5 MB dan 5 foto, lihat & hapus).
 - Form motor punya pilihan **Profil pemakaian**. Form perawatan kini memilih komponen dari katalog API dan mengirim `componentId`, sehingga catatan dari aplikasi menjadi dasar jadwal.
 - Biaya `Decimal` dari API (dikirim sebagai string) kini terbaca di Flutter.
-- Dependensi baru: `file_picker` (pilih foto, simpan PDF). Gambar motor masih placeholder.
+- Dependensi baru: `file_picker` (pilih foto, simpan PDF).
 
 AI Diagnostic dengan putusan dan persentase (2026-12-01), migrasi aditif `20261201110000_diagnostic_scoring`:
 
