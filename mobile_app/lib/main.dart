@@ -1,0 +1,182 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+import 'providers/app_providers.dart';
+import 'ui/app_screens.dart';
+import 'ui/auth/login_screen.dart';
+import 'ui/auth/register_screen.dart';
+import 'ui/diagnostic_screens.dart';
+import 'ui/motor_dashboard.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await initializeDateFormatting('id_ID');
+  } catch (_) {}
+  runApp(const ProviderScope(child: MotorIntelligenceApp()));
+}
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final router = GoRouter(
+    initialLocation: '/loading',
+    routes: [
+      GoRoute(
+        path: '/loading',
+        builder: (context, state) => const SessionLoadingScreen(),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/register',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+      GoRoute(
+        path: '/motorcycles',
+        builder: (context, state) => const MotorcyclesScreen(),
+      ),
+      GoRoute(
+        path: '/motorcycles/new',
+        builder: (context, state) => const MotorcycleFormScreen(),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id',
+        builder: (context, state) =>
+            MotorcycleDetailScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/edit',
+        builder: (context, state) =>
+            MotorcycleFormScreen(id: state.pathParameters['id']),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/odometer',
+        builder: (context, state) =>
+            OdometerScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/maintenance',
+        builder: (context, state) => MaintenanceScreen(
+          id: state.pathParameters['id']!,
+          initialComponentId: state.uri.queryParameters['component'],
+          initialType: state.uri.queryParameters['type'],
+        ),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/components/:componentId',
+        builder: (context, state) => ComponentDetailScreen(
+          motorcycleId: state.pathParameters['id']!,
+          componentId: state.pathParameters['componentId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/checklist',
+        builder: (context, state) =>
+            WeeklyChecklistScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/costs',
+        builder: (context, state) =>
+            CostScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/share',
+        builder: (context, state) =>
+            ShareHistoryScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/records/:recordId/photos',
+        builder: (context, state) => RecordPhotosScreen(
+          motorcycleId: state.pathParameters['id']!,
+          recordId: state.pathParameters['recordId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/diagnostics',
+        builder: (context, state) => const DiagnosticStartScreen(),
+      ),
+      GoRoute(
+        path: '/diagnostics/interview/:component',
+        builder: (context, state) {
+          final args = state.extra! as DiagnosticRouteArgs;
+          return DiagnosticInterviewScreen(args: args);
+        },
+      ),
+      GoRoute(
+        path: '/diagnostics/:id/result',
+        builder: (context, state) =>
+            DiagnosticResultScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/diagnostics/history',
+        builder: (context, state) => const DiagnosticHistoryScreen(),
+      ),
+    ],
+  );
+  ref.listen(authProvider, (previous, next) {
+    if (next.isLoading) return;
+    final signedIn = next.whenOrNull(data: (user) => user != null) ?? false;
+    final location = router.state.matchedLocation;
+    // Handle data, null, and error states alike: a failed session restore must
+    // land on the sign-in screen instead of spinning forever on /loading.
+    // /login and /register are public routes: signed-out users may stay there
+    // (a failed sign-in must not bounce the user off the form).
+    if (!signedIn) {
+      if (location != '/login' && location != '/register') {
+        router.go('/login');
+      }
+    } else if (location == '/login' ||
+        location == '/register' ||
+        location == '/loading') {
+      router.go('/home');
+    }
+  });
+  return router;
+});
+
+class MotorIntelligenceApp extends ConsumerWidget {
+  const MotorIntelligenceApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(appRouterProvider);
+    return MaterialApp.router(
+      title: 'Motor Cerdas',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: AppPalette.primary),
+        scaffoldBackgroundColor: AppPalette.background,
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: Color(0xFFE3E8E6)),
+          ),
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+      ),
+      routerConfig: router,
+    );
+  }
+}

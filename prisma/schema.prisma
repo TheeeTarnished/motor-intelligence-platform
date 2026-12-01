@@ -1,0 +1,380 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @db.VarChar(255)
+  phone        String?  @db.VarChar(30)
+  // Kept for compatibility with existing user data. The MVP has no admin web UI.
+  role         String   @default("owner") @db.VarChar(20)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens      RefreshToken[]
+  motorcycles        Motorcycle[]
+  notifications      Notification[]
+  diagnosticSessions DiagnosticSession[]
+  auditLogs          AuditLog[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Motorcycle {
+  id              String   @id @default(uuid()) @db.Uuid
+  ownerId         String   @db.Uuid
+  brand           String   @db.VarChar(100)
+  model           String   @db.VarChar(100)
+  productionYear  Int
+  category        String?  @db.VarChar(50)
+  variant         String?  @db.VarChar(100)
+  licensePlate    String?  @unique @db.VarChar(20)
+  currentOdometer Int      @default(0)
+  driveType       String?  @db.VarChar(30)
+  coolingType     String?  @db.VarChar(30)
+  frontBrakeType  String?  @db.VarChar(30)
+  rearBrakeType   String?  @db.VarChar(30)
+  // normal | heavy_traffic | flood | rough_road | commercial. Changes schedules only via sourced severe-use rules.
+  usageProfile    String   @default("normal") @db.VarChar(30)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner              User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  components         MotorcycleComponent[]
+  odometerLogs       OdometerLog[]
+  maintenanceRecords MaintenanceRecord[]
+  inspections        Inspection[]
+  schedules          MaintenanceSchedule[]
+  notifications      Notification[]
+  diagnosticSessions DiagnosticSession[]
+  shareLinks         ServiceHistoryShare[]
+
+  @@index([ownerId])
+  @@index([brand, model, productionYear])
+}
+
+model Component {
+  id            String  @id @default(uuid()) @db.Uuid
+  code          String  @unique @db.VarChar(50)
+  name          String  @db.VarChar(100)
+  category      String  @db.VarChar(100)
+  description   String?
+  applicability Json?
+  isActive      Boolean @default(true)
+
+  motorcycleComponents MotorcycleComponent[]
+  maintenanceRules     MaintenanceRule[]
+  maintenanceItems     MaintenanceItem[]
+  inspectionItems      InspectionItem[]
+  diagnosticSessions   DiagnosticSession[]
+
+  @@index([category, isActive])
+}
+
+model MotorcycleComponent {
+  id                   String    @id @default(uuid()) @db.Uuid
+  motorcycleId         String    @db.Uuid
+  componentId          String    @db.Uuid
+  lastReplacedAt       DateTime?
+  lastReplacedOdometer Int?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  motorcycle Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  component  Component  @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([motorcycleId, componentId])
+  @@index([componentId])
+}
+
+model OdometerLog {
+  id            String   @id @default(uuid()) @db.Uuid
+  motorcycleId  String   @db.Uuid
+  odometerValue Int
+  recordedAt    DateTime
+  note          String?
+  createdAt     DateTime @default(now())
+
+  motorcycle Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@index([motorcycleId, recordedAt])
+}
+
+model MaintenanceRule {
+  id                 String   @id @default(uuid()) @db.Uuid
+  componentId        String?  @db.Uuid
+  brand              String?  @db.VarChar(100)
+  model              String?  @db.VarChar(100)
+  productionYearFrom Int?
+  productionYearTo   Int?
+  variant            String?  @db.VarChar(100)
+  intervalKm         Int?
+  intervalDays       Int?
+  intervalMonths     Int?
+  reminderThreshold  Int?
+  // null = standard schedule; otherwise the usage profile a sourced severe-use rule covers.
+  usageCondition     String?  @db.VarChar(30)
+  sourceReference    String?  @db.VarChar(1000)
+  sourceVersion      String?  @db.VarChar(100)
+  sourceNote         String   @db.Text
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  component     Component?            @relation(fields: [componentId], references: [id], onDelete: SetNull)
+  schedules     MaintenanceSchedule[]
+  notifications Notification[]
+
+  @@index([componentId, isActive])
+  @@index([brand, model, productionYearFrom, productionYearTo])
+}
+
+model MaintenanceRecord {
+  id            String   @id @default(uuid()) @db.Uuid
+  motorcycleId  String   @db.Uuid
+  type          String   @db.VarChar(30)
+  performedAt   DateTime
+  odometerValue Int?
+  workshopName  String?
+  cost          Decimal? @db.Decimal(12, 2)
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  motorcycle Motorcycle            @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  items      MaintenanceItem[]
+  schedules  MaintenanceSchedule[]
+  photos     ServiceProofPhoto[]
+
+  @@index([motorcycleId, performedAt])
+}
+
+model MaintenanceItem {
+  id                  String  @id @default(uuid()) @db.Uuid
+  maintenanceRecordId String  @db.Uuid
+  componentId         String? @db.Uuid
+  itemName            String  @db.VarChar(150)
+  action              String  @db.VarChar(100)
+  notes               String?
+
+  maintenanceRecord MaintenanceRecord @relation(fields: [maintenanceRecordId], references: [id], onDelete: Cascade)
+  component         Component?        @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@index([maintenanceRecordId])
+  @@index([componentId])
+}
+
+model Inspection {
+  id            String   @id @default(uuid()) @db.Uuid
+  motorcycleId  String   @db.Uuid
+  inspectedAt   DateTime
+  odometerValue Int?
+  notes         String?
+  // manual | weekly_checklist
+  kind          String   @default("manual") @db.VarChar(30)
+  createdAt     DateTime @default(now())
+
+  motorcycle Motorcycle       @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  items      InspectionItem[]
+
+  @@index([motorcycleId, inspectedAt])
+  @@index([motorcycleId, kind, inspectedAt])
+}
+
+model InspectionItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  inspectionId String  @db.Uuid
+  componentId  String? @db.Uuid
+  itemName     String  @db.VarChar(150)
+  result       String  @db.VarChar(50)
+  notes        String?
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  component  Component? @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@index([inspectionId])
+  @@index([componentId])
+}
+
+model MaintenanceSchedule {
+  id           String    @id @default(uuid()) @db.Uuid
+  motorcycleId String    @db.Uuid
+  ruleId       String    @db.Uuid
+  lastRecordId String?   @db.Uuid
+  dueOdometer  Int?
+  dueDate      DateTime?
+  status       String    @db.VarChar(30)
+  calculatedAt DateTime  @default(now())
+
+  motorcycle Motorcycle         @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  rule       MaintenanceRule    @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  lastRecord MaintenanceRecord? @relation(fields: [lastRecordId], references: [id], onDelete: SetNull)
+
+  @@unique([motorcycleId, ruleId])
+  @@index([motorcycleId, status])
+  @@index([dueDate])
+}
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  motorcycleId   String?   @db.Uuid
+  scheduleRuleId String?   @db.Uuid
+  title          String    @db.VarChar(160)
+  body           String    @db.VarChar(1000)
+  status         String    @default("unread") @db.VarChar(20)
+  createdAt      DateTime  @default(now())
+  readAt         DateTime?
+
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  motorcycle   Motorcycle?      @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  scheduleRule MaintenanceRule? @relation(fields: [scheduleRuleId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+  @@index([motorcycleId])
+}
+
+model DiagnosticSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @db.Uuid
+  motorcycleId  String    @db.Uuid
+  componentId   String    @db.Uuid
+  status        String    @default("in_progress") @db.VarChar(30)
+  startedAt     DateTime  @default(now())
+  completedAt   DateTime?
+  provider      String?   @db.VarChar(100)
+  model         String?   @db.VarChar(150)
+  promptVersion String?   @db.VarChar(100)
+
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  motorcycle Motorcycle           @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  component  Component            @relation(fields: [componentId], references: [id], onDelete: Restrict)
+  questions  DiagnosticQuestion[]
+  answers    DiagnosticAnswer[]
+  result     DiagnosticResult?
+
+  @@index([userId, startedAt])
+  @@index([motorcycleId, startedAt])
+  @@index([status])
+}
+
+model DiagnosticQuestion {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionId    String   @db.Uuid
+  sequence     Int
+  questionType String   @db.VarChar(30)
+  questionText String   @db.VarChar(2000)
+  optionsJson  Json?
+  // { weights: { [option]: 0-3 | null }, serviceRecency?: boolean } used by deterministic scoring.
+  scoringJson  Json?
+  generatedBy  String   @db.VarChar(30)
+  createdAt    DateTime @default(now())
+
+  session DiagnosticSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  answers DiagnosticAnswer[]
+
+  @@unique([sessionId, sequence])
+  @@index([sessionId, sequence])
+}
+
+model DiagnosticAnswer {
+  id          String   @id @default(uuid()) @db.Uuid
+  sessionId   String   @db.Uuid
+  questionId  String   @db.Uuid
+  answerValue Json?
+  answerText  String?  @db.VarChar(5000)
+  answeredAt  DateTime @default(now())
+
+  session  DiagnosticSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question DiagnosticQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId])
+  @@index([sessionId, answeredAt])
+}
+
+model DiagnosticResult {
+  id                   String   @id @default(uuid()) @db.Uuid
+  sessionId            String   @unique @db.Uuid
+  possibleSymptomsJson Json
+  evidenceJson         Json
+  priority             String   @db.VarChar(30)
+  recommendation       String   @db.Text
+  dataSufficient       Boolean
+  safetyWarning        Boolean  @default(false)
+  safetyMessage        String?  @db.Text
+  limitationsJson      Json
+  // Deterministic part condition (see docs/diagnostic-scoring.md); never produced by the LLM.
+  symptomPercent       Int?
+  servicePercent       Int?
+  conditionPercent     Int?
+  summary              String?  @db.Text
+  verdict              String?  @db.VarChar(30)
+  scoringVersion       String?  @db.VarChar(30)
+  aiExplanation        Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  session DiagnosticSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @db.VarChar(50)
+  entityId   String   @db.Uuid
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([entityType, entityId])
+}
+
+model ServiceHistoryShare {
+  id           String    @id @default(uuid()) @db.Uuid
+  motorcycleId String    @db.Uuid
+  tokenHash    String    @unique @db.VarChar(64)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  motorcycle Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@index([motorcycleId, createdAt])
+}
+
+/// Service proof photo, stored in PostgreSQL so it is covered by the regular database backup.
+model ServiceProofPhoto {
+  id                  String   @id @default(uuid()) @db.Uuid
+  maintenanceRecordId String   @db.Uuid
+  mimeType            String   @db.VarChar(30)
+  sizeBytes           Int
+  data                Bytes
+  createdAt           DateTime @default(now())
+
+  maintenanceRecord MaintenanceRecord @relation(fields: [maintenanceRecordId], references: [id], onDelete: Cascade)
+
+  @@index([maintenanceRecordId, createdAt])
+}

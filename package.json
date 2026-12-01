@@ -1,0 +1,32 @@
+{
+  "name": "motor-intelligence-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Motor Intelligence Platform monorepo: Flutter, Next.js auth, NestJS API, PostgreSQL, Prisma.",
+  "workspaces": [
+    "apps/api",
+    "apps/web-auth"
+  ],
+  "scripts": {
+    "dev:api": "npm run start:dev --workspace apps/api",
+    "build:api": "npm run build --workspace apps/api",
+    "test:api": "npm run test --workspace apps/api",
+    "dev:web": "npm run dev --workspace apps/web-auth",
+    "build:web": "npm run build --workspace apps/web-auth",
+    "test:web": "npm run test --workspace apps/web-auth",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:seed": "prisma db seed",
+    "prisma:studio": "prisma studio"
+  },
+  "devDependencies": {
+    "prisma": "5.8.0"
+  },
+  "dependencies": {
+    "@prisma/client": "5.8.0",
+    "rxjs": "^7.8.2"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  }
+}

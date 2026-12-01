@@ -1,0 +1,940 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+Object? _first(Map<String, dynamic> json, List<String> keys) {
+  for (final key in keys) {
+    if (json.containsKey(key)) return json[key];
+  }
+  return null;
+}
+
+String? _string(Object? value) => value == null ? null : value.toString();
+
+int? _int(Object? value) =>
+    value is num ? value.toInt() : int.tryParse('$value');
+
+num? _num(Object? value) =>
+    value is num ? value : num.tryParse('${value ?? ''}');
+
+DateTime? _date(Object? value) =>
+    value == null ? null : DateTime.tryParse(value.toString());
+
+List<Map<String, dynamic>> _maps(Object? value) =>
+    value is List ? value.whereType<Map>().map(_map).toList() : const [];
+
+Map<String, dynamic> _map(Object? value) => value is Map
+    ? value.map((key, value) => MapEntry(key.toString(), value))
+    : <String, dynamic>{};
+
+@immutable
+class UserProfile {
+  const UserProfile({
+    required this.id,
+    required this.email,
+    this.name,
+    this.phone,
+  });
+
+  final String id;
+  final String email;
+  final String? name;
+  final String? phone;
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
+    id: _string(_first(json, ['id', 'userId', 'user_id'])) ?? '',
+    email: _string(json['email']) ?? '',
+    name: _string(json['name']),
+    phone: _string(json['phone']),
+  );
+}
+
+@immutable
+class Motorcycle {
+  const Motorcycle({
+    required this.id,
+    required this.brand,
+    required this.model,
+    this.productionYear,
+    this.category,
+    this.variant,
+    this.odometerKm,
+    this.driveType,
+    this.coolingType,
+    this.usageProfile = 'normal',
+  });
+
+  final String id;
+  final String brand;
+  final String model;
+  final int? productionYear;
+  final String? category;
+  final String? variant;
+  final int? odometerKm;
+  final String? driveType;
+  final String? coolingType;
+  final String usageProfile;
+
+  String get title => '$brand $model';
+
+  factory Motorcycle.fromJson(Map<String, dynamic> json) {
+    final specs = _map(json['specifications']);
+    return Motorcycle(
+      id: _string(_first(json, ['id', 'motorcycleId', 'motorcycle_id'])) ?? '',
+      brand: _string(json['brand']) ?? 'Merek tidak diketahui',
+      model: _string(json['model']) ?? 'Model tidak diketahui',
+      productionYear: _int(
+        _first(json, ['productionYear', 'production_year', 'year']),
+      ),
+      category: _string(json['category']),
+      variant: _string(json['variant']),
+      odometerKm: _int(
+        _first(json, [
+          'currentOdometer',
+          'odometerKm',
+          'odometer_km',
+          'odometer',
+        ]),
+      ),
+      driveType: _string(
+        _first(json, ['driveType', 'drive_type']) ?? specs['driveType'],
+      ),
+      coolingType: _string(
+        _first(json, ['coolingType', 'cooling_type']) ?? specs['coolingType'],
+      ),
+      usageProfile: _string(json['usageProfile']) ?? 'normal',
+    );
+  }
+}
+
+@immutable
+class MaintenanceRecord {
+  const MaintenanceRecord({
+    required this.id,
+    required this.type,
+    this.componentName,
+    this.date,
+    this.odometerKm,
+    this.description,
+    this.cost,
+    this.photoCount = 0,
+  });
+
+  final String id;
+  final String type;
+  final String? componentName;
+  final DateTime? date;
+  final int? odometerKm;
+  final String? description;
+  final num? cost;
+  final int photoCount;
+
+  factory MaintenanceRecord.fromJson(Map<String, dynamic> json) {
+    final component = _map(json['component']);
+    // The API stores `performedAt` / `odometerValue` / `notes` and keeps the
+    // component label inside `items[]`; legacy key names are accepted too so
+    // older payloads still render.
+    final dateText = _string(
+      _first(json, [
+        'performedAt',
+        'performed_at',
+        'maintenanceDate',
+        'maintenance_date',
+        'date',
+      ]),
+    );
+    final items = json['items'];
+    final firstItem = items is List && items.isNotEmpty && items.first is Map
+        ? _map(items.first)
+        : const <String, dynamic>{};
+    return MaintenanceRecord(
+      id: _string(json['id']) ?? '',
+      type: _string(json['type']) ?? 'Perawatan',
+      componentName: _string(
+        _first(json, ['componentName', 'component_name']) ??
+            firstItem['itemName'] ??
+            firstItem['item_name'] ??
+            component['name'],
+      ),
+      date: dateText == null ? null : DateTime.tryParse(dateText),
+      odometerKm: _int(
+        _first(json, ['odometerValue', 'odometer_value', 'odometerKm', 'odometer_km']),
+      ),
+      description: _string(
+        _first(json, ['notes', 'description']) ?? firstItem['notes'],
+      ),
+      // Prisma serialises Decimal columns as strings, e.g. "85000".
+      cost: _num(_first(json, ['cost', 'costAmount'])),
+      photoCount: _int(_map(json['_count'])['photos']) ?? 0,
+    );
+  }
+}
+
+@immutable
+class MaintenanceSchedule {
+  const MaintenanceSchedule({
+    required this.id,
+    required this.title,
+    this.status,
+    this.dueDate,
+    this.dueOdometer,
+    this.sourceReference,
+    this.computed,
+    this.ruleId,
+    this.componentId,
+    this.componentCode,
+    this.sourceVersion,
+    this.sourceNote,
+    this.conditionPercent,
+    this.remainingKm,
+    this.remainingDays,
+    this.usageCondition,
+    this.usageProfileApplied = false,
+    this.lastServiceAt,
+    this.lastServiceOdometer,
+  });
+
+  final String id;
+  final String title;
+  final String? status;
+  final DateTime? dueDate;
+  final int? dueOdometer;
+  final String? sourceReference;
+  final bool? computed;
+  final String? ruleId;
+  final String? componentId;
+  final String? componentCode;
+  final String? sourceVersion;
+  final String? sourceNote;
+  final int? conditionPercent;
+  final int? remainingKm;
+  final int? remainingDays;
+  final String? usageCondition;
+  final bool usageProfileApplied;
+  final DateTime? lastServiceAt;
+  final int? lastServiceOdometer;
+
+  bool get isReliable =>
+      sourceReference?.trim().isNotEmpty == true && computed != false;
+
+  factory MaintenanceSchedule.fromJson(Map<String, dynamic> json) {
+    final component = _map(json['component']);
+    // The API nests the component under `rule.component` and reports due state
+    // as `dueStatus`; `source` is an object carrying `reference` + `version`.
+    final rule = _map(json['rule']);
+    final ruleComponent = _map(rule['component']);
+    final source = _first(json, [
+      'sourceReference',
+      'source_reference',
+      'source',
+    ]);
+    final dateText = _string(
+      _first(json, ['dueDate', 'due_date', 'nextDueDate', 'next_due_date']),
+    );
+    return MaintenanceSchedule(
+      id: _string(json['id']) ?? '',
+      title:
+          _string(
+            _first(json, ['title', 'name', 'componentName']) ??
+                component['name'] ??
+                ruleComponent['name'],
+          ) ??
+          'Jadwal perawatan',
+      status: _string(_first(json, ['dueStatus', 'due_status', 'status'])),
+      dueDate: dateText == null ? null : DateTime.tryParse(dateText),
+      dueOdometer: _int(
+        _first(json, ['dueOdometer', 'due_odometer', 'dueMileage', 'due_mileage']),
+      ),
+      sourceReference: source is Map
+          ? _string(_first(_map(source), ['reference', 'title', 'url']))
+          : _string(source),
+      computed: json['computed'] is bool ? json['computed'] as bool : null,
+      ruleId: _string(json['ruleId'] ?? rule['id']),
+      componentId: _string(rule['componentId'] ?? ruleComponent['id']),
+      componentCode: _string(ruleComponent['code']),
+      sourceVersion: source is Map ? _string(_map(source)['version']) : null,
+      sourceNote: source is Map ? _string(_map(source)['note']) : null,
+      conditionPercent: _int(json['conditionPercent']),
+      remainingKm: _int(json['remainingKm']),
+      remainingDays: _int(json['remainingDays']),
+      usageCondition: _string(json['usageCondition']),
+      usageProfileApplied: json['usageProfileApplied'] == true,
+      lastServiceAt: _date(_map(json['lastRecord'])['performedAt']),
+      lastServiceOdometer: _int(_map(json['lastRecord'])['odometerValue']),
+    );
+  }
+}
+
+@immutable
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.title,
+    this.body,
+    this.read = false,
+    this.createdAt,
+  });
+
+  final String id;
+  final String title;
+  final String? body;
+  final bool read;
+  final DateTime? createdAt;
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    final dateText = _string(_first(json, ['createdAt', 'created_at']));
+    return AppNotification(
+      id: _string(json['id']) ?? '',
+      title: _string(_first(json, ['title', 'subject'])) ?? 'Pengingat',
+      body: _string(_first(json, ['body', 'message', 'description'])),
+      read: _first(json, ['read', 'isRead', 'is_read']) == true,
+      createdAt: dateText == null ? null : DateTime.tryParse(dateText),
+    );
+  }
+}
+
+@immutable
+class DiagnosticCatalogComponent {
+  const DiagnosticCatalogComponent({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.category,
+  });
+
+  final String id;
+  final String code;
+  final String name;
+  final String category;
+
+  factory DiagnosticCatalogComponent.fromJson(Map<String, dynamic> json) =>
+      DiagnosticCatalogComponent(
+        id: _string(_first(json, ['id', 'componentId', 'component_id'])) ?? '',
+        code: _string(json['code']) ?? '',
+        name: _string(json['name']) ?? '',
+        category: _string(json['category']) ?? '',
+      );
+}
+
+@immutable
+class DiagnosticQuestion {
+  const DiagnosticQuestion({
+    required this.id,
+    required this.text,
+    this.options = const [],
+    this.answerType = 'single_choice',
+    this.sequence,
+    this.isFollowUp = false,
+    this.answered = false,
+  });
+
+  final String id;
+  final String text;
+  final List<String> options;
+  final String answerType;
+  final int? sequence;
+  final bool isFollowUp;
+  final bool answered;
+
+  factory DiagnosticQuestion.fromJson(
+    Map<String, dynamic> json, {
+    bool followUp = false,
+  }) {
+    final rawOptions = _first(json, ['options', 'optionsJson', 'options_json']);
+    final options = rawOptions is String
+        ? _decodeStringList(rawOptions)
+        : rawOptions is List
+        ? rawOptions.map((value) => value.toString()).toList()
+        : const <String>[];
+    final questionType =
+        _string(
+          _first(json, [
+            'answerType',
+            'answer_type',
+            'questionType',
+            'question_type',
+            'type',
+          ]),
+        ) ??
+        'free_text';
+    return DiagnosticQuestion(
+      id: _string(_first(json, ['id', 'questionId', 'question_id'])) ?? '',
+      text:
+          _string(
+            _first(json, ['question', 'text', 'questionText', 'question_text']),
+          ) ??
+          '',
+      options: options,
+      answerType: questionType,
+      sequence: _int(
+        _first(json, ['sequence', 'sequenceNumber', 'sequence_number']),
+      ),
+      isFollowUp: followUp || _isFollowUp(json),
+      answered:
+          _first(json, ['answered', 'isAnswered', 'is_answered']) == true ||
+          (json['answers'] is List && (json['answers'] as List).isNotEmpty),
+    );
+  }
+}
+
+List<String> _decodeStringList(String raw) {
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List)
+      return decoded.map((value) => value.toString()).toList();
+  } catch (_) {
+    // Invalid/opaque catalog data is not presented as answer choices.
+  }
+  return const [];
+}
+
+bool _isFollowUp(Map<String, dynamic> question) =>
+    _string(_first(question, ['generatedBy', 'generated_by'])) == 'llm';
+
+@immutable
+class DiagnosticSession {
+  const DiagnosticSession({
+    required this.id,
+    this.status,
+    this.currentQuestion,
+    this.questions = const [],
+    this.followUpCount = 0,
+    this.result,
+  });
+
+  final String id;
+  final String? status;
+  final DiagnosticQuestion? currentQuestion;
+  final List<DiagnosticQuestion> questions;
+  final int followUpCount;
+  final Map<String, dynamic>? result;
+
+  factory DiagnosticSession.fromJson(Map<String, dynamic> json) {
+    final rawQuestions = json['questions'];
+    final questions = rawQuestions is List
+        ? rawQuestions.whereType<Map>().map((item) {
+            final question = DiagnosticQuestion.fromJson(_map(item));
+            return DiagnosticQuestion(
+              id: question.id,
+              text: question.text,
+              options: question.options,
+              answerType: question.answerType,
+              sequence: question.sequence,
+              answered: question.answered,
+              isFollowUp: question.isFollowUp,
+            );
+          }).toList()
+        : const <DiagnosticQuestion>[];
+    final nextRaw = _first(json, ['nextQuestion', 'next_question']);
+    final currentRaw = _first(json, ['currentQuestion', 'current_question']);
+    final questionRaw = nextRaw ?? currentRaw;
+    final resultRaw = json['result'];
+    final nextQuestion = questionRaw is Map
+        ? DiagnosticQuestion.fromJson(
+            _map(questionRaw),
+            followUp: _isFollowUp(_map(questionRaw)),
+          )
+        : null;
+    final lastQuestion = questions.isEmpty ? null : questions.last;
+    final currentQuestion =
+        nextQuestion ??
+        (lastQuestion != null && !lastQuestion.answered ? lastQuestion : null);
+    final action = _string(json['action']);
+    return DiagnosticSession(
+      id: _string(_first(json, ['id', 'sessionId', 'session_id'])) ?? '',
+      status:
+          _string(json['status']) ??
+          (action == 'complete' ? 'completed' : null),
+      currentQuestion: currentQuestion,
+      questions: questions,
+      followUpCount:
+          _int(_first(json, ['followUpCount', 'follow_up_count'])) ??
+          questions.where((question) => question.isFollowUp).length,
+      result: resultRaw is Map ? _map(resultRaw) : null,
+    );
+  }
+}
+
+@immutable
+class DiagnosticComponent {
+  const DiagnosticComponent({
+    required this.code,
+    required this.name,
+    required this.questions,
+    this.catalogId,
+  });
+
+  final String code;
+  final String name;
+  final List<DiagnosticQuestion> questions;
+  final String? catalogId;
+
+  DiagnosticComponent bind(DiagnosticCatalogComponent catalog) =>
+      DiagnosticComponent(
+        code: catalog.code,
+        name: catalog.name,
+        questions: questions,
+        catalogId: catalog.id,
+      );
+
+  static DiagnosticComponent? forCatalog(DiagnosticCatalogComponent catalog) {
+    final normalized = catalog.code.toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9]'),
+      '',
+    );
+    final key = _catalogAliases[normalized];
+    final definition = key == null ? null : _definitions[key];
+    return definition?.bind(catalog);
+  }
+
+  static const Map<String, String> _catalogAliases = {
+    // Only canonical seeded component codes are selectable. Descriptions and
+    // names must not cause custom catalog components to appear here.
+    'brakes': 'brakes',
+    'engineoil': 'engine-oil',
+    'battery': 'battery',
+    'tires': 'tires',
+    'chaingears': 'chain-gears',
+    'sparkplug': 'spark-plug',
+    'airfilter': 'air-filter',
+    'coolingsystem': 'cooling-system',
+  };
+
+  static final Map<String, DiagnosticComponent> _definitions = {
+    for (final component in _allDefinitions) component.code: component,
+  };
+
+  static final List<DiagnosticComponent> _allDefinitions = [
+    DiagnosticComponent(
+      code: 'brakes',
+      name: 'Sistem rem',
+      questions: _questions('rem', [
+        (
+          'Bagaimana rasanya ketika kamu menekan tuas rem?',
+          ['Normal', 'Terlalu dalam', 'Terlalu keras', 'Lembek'],
+        ),
+        (
+          'Apakah pengereman terasa kurang pakem?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah terdengar bunyi ketika rem digunakan?',
+          ['Tidak ada', 'Berdecit', 'Bergesekan', 'Bunyi lainnya'],
+        ),
+        (
+          'Apakah motor terasa bergetar ketika melakukan pengereman?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Kapan terakhir kali sistem rem diperiksa atau kampas rem diganti?',
+          [
+            'Kurang dari 1 bulan',
+            '1–6 bulan',
+            'Lebih dari 6 bulan',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'engine-oil',
+      name: 'Oli mesin',
+      questions: _questions('oli', [
+        (
+          'Kapan terakhir kali kamu mengganti oli mesin?',
+          [
+            'Kurang dari 1 bulan',
+            '1–3 bulan',
+            'Lebih dari 3 bulan',
+            'Tidak ingat',
+          ],
+        ),
+        (
+          'Berapa kilometer motor berjalan sejak penggantian oli terakhir?',
+          const [],
+        ),
+        (
+          'Apakah volume oli pernah terlihat berkurang?',
+          ['Ya', 'Tidak', 'Belum pernah diperiksa'],
+        ),
+        (
+          'Apakah mesin terasa lebih kasar dari biasanya?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah mesin terdengar lebih berisik dari biasanya?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'battery',
+      name: 'Aki',
+      questions: _questions('aki', [
+        (
+          'Apakah motor sulit dinyalakan menggunakan starter elektrik?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah lampu utama terlihat lebih redup dari biasanya?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah klakson terdengar lebih lemah?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah panel indikator pernah mati atau berkedip tidak normal?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Kapan terakhir kali aki diganti?',
+          [
+            'Kurang dari 6 bulan',
+            '6–12 bulan',
+            'Lebih dari 1 tahun',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'tires',
+      name: 'Ban',
+      questions: _questions('ban', [
+        (
+          'Bagaimana kondisi permukaan ban saat dilihat?',
+          ['Normal', 'Mulai gundul', 'Retak', 'Benjol'],
+        ),
+        ('Apakah tekanan ban terasa berkurang?', ['Ya', 'Tidak', 'Tidak tahu']),
+        ('Apakah ban pernah mengalami kebocoran?', ['Ya', 'Tidak']),
+        (
+          'Apakah motor terasa kurang stabil ketika dikendarai?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Kapan terakhir kali tekanan dan kondisi ban diperiksa?',
+          [
+            'Kurang dari 1 minggu',
+            '1–4 minggu',
+            'Lebih dari 1 bulan',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'chain-gears',
+      name: 'Rantai dan gear',
+      questions: _questions('rantai', [
+        ('Apakah rantai motor terlihat kendur?', ['Ya', 'Tidak', 'Tidak tahu']),
+        (
+          'Apakah terdengar suara berisik dari area rantai ketika motor berjalan?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah rantai terasa tersendat ketika roda berputar?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah gigi gear terlihat aus atau tidak rata?',
+          ['Ya', 'Tidak', 'Belum diperiksa'],
+        ),
+        (
+          'Kapan terakhir kali rantai dibersihkan dan dilumasi?',
+          [
+            'Kurang dari 1 minggu',
+            '1–4 minggu',
+            'Lebih dari 1 bulan',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'spark-plug',
+      name: 'Busi',
+      questions: _questions('busi', [
+        ('Apakah motor sulit dinyalakan?', ['Ya', 'Tidak', 'Kadang-kadang']),
+        (
+          'Apakah mesin sering mati sendiri ketika langsam?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah tarikan motor terasa lebih lemah dari biasanya?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah mesin terasa tersendat ketika akselerasi?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Kapan terakhir kali busi diperiksa atau diganti?',
+          [
+            'Kurang dari 6 bulan',
+            '6–12 bulan',
+            'Lebih dari 1 tahun',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'air-filter',
+      name: 'Filter udara',
+      questions: _questions('filter', [
+        (
+          'Kapan terakhir kali filter udara dibersihkan atau diganti?',
+          [
+            'Kurang dari 1 bulan',
+            '1–3 bulan',
+            'Lebih dari 3 bulan',
+            'Tidak ingat',
+          ],
+        ),
+        (
+          'Apakah motor sering digunakan di jalan berdebu?',
+          ['Sering', 'Kadang-kadang', 'Jarang'],
+        ),
+        (
+          'Apakah tarikan motor terasa lebih berat dari biasanya?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah konsumsi bahan bakar terasa lebih boros?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah filter udara pernah diperiksa secara langsung?',
+          ['Ya, bersih', 'Ya, kotor', 'Belum pernah diperiksa'],
+        ),
+      ]),
+    ),
+    DiagnosticComponent(
+      code: 'cooling-system',
+      name: 'Sistem pendingin',
+      questions: _questions('pendingin', [
+        (
+          'Apakah indikator suhu mesin pernah menunjukkan kondisi panas berlebih?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah mesin terasa lebih panas dari biasanya?',
+          ['Ya', 'Tidak', 'Kadang-kadang'],
+        ),
+        (
+          'Apakah pernah melihat cairan pendingin menetes dari motor?',
+          ['Ya', 'Tidak', 'Tidak tahu'],
+        ),
+        (
+          'Apakah volume cairan pendingin pernah terlihat berkurang?',
+          ['Ya', 'Tidak', 'Belum pernah diperiksa'],
+        ),
+        (
+          'Kapan terakhir kali sistem pendingin diperiksa atau cairan pendingin diganti?',
+          [
+            'Kurang dari 6 bulan',
+            '6–12 bulan',
+            'Lebih dari 1 tahun',
+            'Tidak ingat',
+          ],
+        ),
+      ]),
+    ),
+  ];
+
+  static List<DiagnosticComponent> get all => _allDefinitions;
+
+  static List<DiagnosticQuestion> _questions(
+    String prefix,
+    List<(String, List<String>)> source,
+  ) => List.generate(source.length, (index) {
+    final entry = source[index];
+    return DiagnosticQuestion(
+      id: '${prefix}_${index + 1}',
+      text: entry.$1,
+      options: entry.$2,
+      answerType: entry.$2.isEmpty ? 'free_text' : 'single_choice',
+    );
+  });
+}
+
+const usageProfileLabels = <String, String>{
+  'normal': 'Normal',
+  'heavy_traffic': 'Sering macet',
+  'flood': 'Sering melewati banjir',
+  'rough_road': 'Jalan rusak',
+  'commercial': 'Komersial (ojek/kurir)',
+};
+
+String usageProfileLabel(String? code) =>
+    usageProfileLabels[code ?? 'normal'] ?? (code ?? 'Normal');
+
+/// `GET /motorcycles/:id/schedules`: `reliable` is false when no sourced rule matches.
+@immutable
+class ScheduleOverview {
+  const ScheduleOverview({
+    required this.reliable,
+    required this.schedules,
+    this.message,
+    this.usageProfile = 'normal',
+  });
+
+  final bool reliable;
+  final List<MaintenanceSchedule> schedules;
+  final String? message;
+  final String usageProfile;
+
+  factory ScheduleOverview.fromJson(Object? raw) {
+    if (raw is List) {
+      return ScheduleOverview(
+        reliable: raw.isNotEmpty,
+        schedules: raw.whereType<Map>().map((e) => MaintenanceSchedule.fromJson(_map(e))).toList(),
+      );
+    }
+    final json = _map(raw);
+    return ScheduleOverview(
+      reliable: json['reliable'] == true,
+      message: _string(json['message']),
+      usageProfile: _string(json['usageProfile']) ?? 'normal',
+      schedules: _maps(json['schedules']).map(MaintenanceSchedule.fromJson).toList(),
+    );
+  }
+}
+
+@immutable
+class CostBucket {
+  const CostBucket(this.label, this.total);
+  final String label;
+  final num total;
+}
+
+@immutable
+class CostSummary {
+  const CostSummary({
+    required this.total,
+    required this.recordCount,
+    required this.pricedRecordCount,
+    required this.byMonth,
+    required this.byYear,
+    required this.byType,
+    this.averagePerMonth,
+    this.monthsCovered,
+  });
+
+  final num total;
+  final int recordCount;
+  final int pricedRecordCount;
+  final List<CostBucket> byMonth;
+  final List<CostBucket> byYear;
+  final List<CostBucket> byType;
+  final num? averagePerMonth;
+  final int? monthsCovered;
+
+  factory CostSummary.fromJson(Map<String, dynamic> json) {
+    List<CostBucket> buckets(String key, String labelKey) => _maps(json[key])
+        .map((e) => CostBucket(_string(e[labelKey]) ?? '-', _num(e['total']) ?? 0))
+        .toList();
+    final estimate = _map(json['estimate']);
+    return CostSummary(
+      total: _num(json['total']) ?? 0,
+      recordCount: _int(json['recordCount']) ?? 0,
+      pricedRecordCount: _int(json['pricedRecordCount']) ?? 0,
+      byMonth: buckets('byMonth', 'month'),
+      byYear: buckets('byYear', 'year'),
+      byType: buckets('byType', 'type'),
+      averagePerMonth: _num(estimate['averagePerMonth']),
+      monthsCovered: _int(estimate['monthsCovered']),
+    );
+  }
+}
+
+@immutable
+class ChecklistItem {
+  const ChecklistItem({required this.code, required this.label, required this.guidance});
+  final String code;
+  final String label;
+  final String guidance;
+
+  factory ChecklistItem.fromJson(Map<String, dynamic> json) => ChecklistItem(
+    code: _string(json['code']) ?? '',
+    label: _string(json['label']) ?? '',
+    guidance: _string(json['guidance']) ?? '',
+  );
+}
+
+@immutable
+class WeeklyChecklist {
+  const WeeklyChecklist({
+    required this.items,
+    required this.isDue,
+    this.lastCompletedAt,
+    this.nextDueAt,
+    this.lastResults = const {},
+  });
+
+  final List<ChecklistItem> items;
+  final bool isDue;
+  final DateTime? lastCompletedAt;
+  final DateTime? nextDueAt;
+  /// itemName -> result ('ok' | 'needs_attention') from the last submission.
+  final Map<String, String> lastResults;
+
+  factory WeeklyChecklist.fromJson(Map<String, dynamic> json) => WeeklyChecklist(
+    items: _maps(json['items']).map(ChecklistItem.fromJson).toList(),
+    isDue: json['isDue'] == true,
+    lastCompletedAt: _date(json['lastCompletedAt']),
+    nextDueAt: _date(json['nextDueAt']),
+    lastResults: {
+      for (final item in _maps(_map(json['lastResult'])['items']))
+        _string(item['itemName']) ?? '': _string(item['result']) ?? '',
+    },
+  );
+}
+
+@immutable
+class ShareLink {
+  const ShareLink({
+    required this.id,
+    required this.expiresAt,
+    required this.active,
+    this.createdAt,
+    this.revokedAt,
+    this.token,
+    this.path,
+  });
+
+  final String id;
+  final DateTime? expiresAt;
+  final bool active;
+  final DateTime? createdAt;
+  final DateTime? revokedAt;
+  /// Only present right after creation; the server stores just its hash.
+  final String? token;
+  final String? path;
+
+  factory ShareLink.fromJson(Map<String, dynamic> json) => ShareLink(
+    id: _string(json['id']) ?? '',
+    expiresAt: _date(json['expiresAt']),
+    active: json['active'] is bool ? json['active'] as bool : json['revokedAt'] == null,
+    createdAt: _date(json['createdAt']),
+    revokedAt: _date(json['revokedAt']),
+    token: _string(json['token']),
+    path: _string(json['path']),
+  );
+}
+
+@immutable
+class ServicePhoto {
+  const ServicePhoto({required this.id, required this.mimeType, required this.sizeBytes});
+  final String id;
+  final String mimeType;
+  final int sizeBytes;
+
+  factory ServicePhoto.fromJson(Map<String, dynamic> json) => ServicePhoto(
+    id: _string(json['id']) ?? '',
+    mimeType: _string(json['mimeType']) ?? '',
+    sizeBytes: _int(json['sizeBytes']) ?? 0,
+  );
+}
+

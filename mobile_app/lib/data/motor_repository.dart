@@ -1,0 +1,297 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import 'models.dart';
+import 'api_client.dart';
+
+class MotorRepository {
+  MotorRepository(this._api);
+
+  final ApiClient _api;
+
+  Future<UserProfile> profile() async =>
+      UserProfile.fromJson(_object(await _api.get('/users/me')));
+
+  Future<UserProfile> updateProfile(Map<String, dynamic> values) async =>
+      UserProfile.fromJson(
+        _object(await _api.patch('/users/me', data: values)),
+      );
+
+  Future<List<Motorcycle>> motorcycles() async =>
+      _list(await _api.get('/motorcycles'))
+          .map((item) => Motorcycle.fromJson(_object(item)))
+          .toList();
+
+  Future<Motorcycle> motorcycle(String id) async => Motorcycle.fromJson(
+    _object(await _api.get('/motorcycles/${_segment(id)}')),
+  );
+
+  Future<Motorcycle> createMotorcycle(Map<String, dynamic> values) async =>
+      Motorcycle.fromJson(
+        _object(await _api.post('/motorcycles', data: values)),
+      );
+
+  Future<Motorcycle> updateMotorcycle(
+    String id,
+    Map<String, dynamic> values,
+  ) async => Motorcycle.fromJson(
+    _object(await _api.patch('/motorcycles/${_segment(id)}', data: values)),
+  );
+
+  Future<void> deleteMotorcycle(String id) async =>
+      _api.delete('/motorcycles/${_segment(id)}');
+
+  Future<void> recordOdometer(
+    String id,
+    int odometerKm, {
+    DateTime? recordedAt,
+  }) async => _api.post(
+    '/motorcycles/${_segment(id)}/odometer',
+    data: {
+      'odometerValue': odometerKm,
+      if (recordedAt != null) 'recordedAt': recordedAt.toIso8601String(),
+    },
+  );
+
+  Future<List<MaintenanceRecord>> maintenanceRecords(String id) async =>
+      _list(await _api.get('/motorcycles/${_segment(id)}/maintenance-records'))
+          .map((item) => MaintenanceRecord.fromJson(_object(item)))
+          .toList();
+
+  Future<MaintenanceRecord> createMaintenanceRecord(
+    String id,
+    Map<String, dynamic> values,
+  ) async => MaintenanceRecord.fromJson(
+    _object(
+      await _api.post(
+        '/motorcycles/${_segment(id)}/maintenance-records',
+        data: values,
+      ),
+    ),
+  );
+
+  Future<void> createInspection(
+    String id,
+    Map<String, dynamic> values,
+  ) async => _api.post(
+    '/motorcycles/${_segment(id)}/inspections',
+    data: values,
+  );
+
+  Future<List<Map<String, dynamic>>> inspections(String id) async =>
+      _list(await _api.get('/motorcycles/${_segment(id)}/inspections'))
+          .map(_object)
+          .toList();
+
+  Future<List<MaintenanceSchedule>> schedules(String id) async =>
+      (await scheduleOverview(id)).schedules;
+
+  Future<ScheduleOverview> scheduleOverview(String id) async =>
+      ScheduleOverview.fromJson(
+        await _api.get('/motorcycles/${_segment(id)}/schedules'),
+      );
+
+  Future<CostSummary> costSummary(String id) async => CostSummary.fromJson(
+    _object(await _api.get('/motorcycles/${_segment(id)}/maintenance-costs')),
+  );
+
+  Future<WeeklyChecklist> weeklyChecklist(String id) async =>
+      WeeklyChecklist.fromJson(
+        _object(await _api.get('/motorcycles/${_segment(id)}/weekly-checklist')),
+      );
+
+  Future<void> submitWeeklyChecklist(
+    String id, {
+    required Map<String, String> results,
+    Map<String, String> notes = const {},
+    int? odometerValue,
+  }) async => _api.post(
+    '/motorcycles/${_segment(id)}/weekly-checklist',
+    data: {
+      if (odometerValue != null) 'odometerValue': odometerValue,
+      'items': [
+        for (final entry in results.entries)
+          {
+            'code': entry.key,
+            'result': entry.value,
+            if ((notes[entry.key] ?? '').trim().isNotEmpty)
+              'notes': notes[entry.key]!.trim(),
+          },
+      ],
+    },
+  );
+
+  Future<List<ShareLink>> shareLinks(String id) async =>
+      _list(await _api.get('/motorcycles/${_segment(id)}/share-links'))
+          .map((item) => ShareLink.fromJson(_object(item)))
+          .toList();
+
+  Future<ShareLink> createShareLink(String id, int expiresInDays) async =>
+      ShareLink.fromJson(
+        _object(
+          await _api.post(
+            '/motorcycles/${_segment(id)}/share-links',
+            data: {'expiresInDays': expiresInDays},
+          ),
+        ),
+      );
+
+  Future<void> revokeShareLink(String id, String linkId) async => _api.delete(
+    '/motorcycles/${_segment(id)}/share-links/${_segment(linkId)}',
+  );
+
+  /// Absolute URL for a server path such as `/api/v1/public/...`.
+  String absoluteUrl(String path) =>
+      Uri.parse(_api.dio.options.baseUrl).resolve(path).toString();
+
+  Future<Uint8List> serviceHistoryPdf(String id) =>
+      _bytes('/motorcycles/${_segment(id)}/service-history/pdf');
+
+  Future<List<ServicePhoto>> photos(String motorcycleId, String recordId) async =>
+      _list(await _api.get(_photosPath(motorcycleId, recordId)))
+          .map((item) => ServicePhoto.fromJson(_object(item)))
+          .toList();
+
+  Future<ServicePhoto> uploadPhoto(
+    String motorcycleId,
+    String recordId,
+    Uint8List bytes,
+    String fileName,
+  ) async => ServicePhoto.fromJson(
+    _object(
+      await _api.post(
+        _photosPath(motorcycleId, recordId),
+        data: FormData.fromMap({
+          'photo': MultipartFile.fromBytes(bytes, filename: fileName),
+        }),
+      ),
+    ),
+  );
+
+  Future<Uint8List> photoBytes(
+    String motorcycleId,
+    String recordId,
+    String photoId,
+  ) => _bytes('${_photosPath(motorcycleId, recordId)}/${_segment(photoId)}');
+
+  Future<void> deletePhoto(
+    String motorcycleId,
+    String recordId,
+    String photoId,
+  ) async => _api.delete(
+    '${_photosPath(motorcycleId, recordId)}/${_segment(photoId)}',
+  );
+
+  static String _photosPath(String motorcycleId, String recordId) =>
+      '/motorcycles/${_segment(motorcycleId)}/maintenance-records/${_segment(recordId)}/photos';
+
+  Future<Uint8List> _bytes(String path) async {
+    final response = await _api.dio.get<List<int>>(
+      path,
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(response.data ?? const []);
+  }
+
+  Future<List<AppNotification>> notifications() async =>
+      _list(await _api.get('/notifications'))
+          .map((item) => AppNotification.fromJson(_object(item)))
+          .toList();
+
+  Future<void> markNotificationRead(String id) async =>
+      _api.patch('/notifications/${_segment(id)}/read', data: const {});
+
+  Future<List<DiagnosticCatalogComponent>> diagnosticComponents({
+    String? driveType,
+    String? coolingType,
+  }) async =>
+      _list(
+            await _api.get(
+              '/components',
+              queryParameters: {
+                if (driveType != null && driveType.isNotEmpty)
+                  'driveType': driveType,
+                if (coolingType != null && coolingType.isNotEmpty)
+                  'coolingType': coolingType,
+              },
+            ),
+          )
+          .map((item) => DiagnosticCatalogComponent.fromJson(_object(item)))
+          .where(
+            (component) => component.id.isNotEmpty && component.code.isNotEmpty,
+          )
+          .toList();
+
+  Future<DiagnosticSession> startDiagnostic(
+    String motorcycleId,
+    String componentId,
+  ) async => DiagnosticSession.fromJson(
+    _object(
+      await _api.post(
+        '/diagnostics/sessions',
+        data: {'motorcycleId': motorcycleId, 'componentId': componentId},
+      ),
+    ),
+  );
+
+  Future<DiagnosticSession> diagnosticSession(String id) async =>
+      DiagnosticSession.fromJson(
+        _object(await _api.get('/diagnostics/sessions/${_segment(id)}')),
+      );
+
+  Future<DiagnosticSession> answerDiagnostic(
+    String sessionId, {
+    required String questionId,
+    String? answerValue,
+    String? answerText,
+  }) async => DiagnosticSession.fromJson(
+    _object(
+      await _api.post(
+        '/diagnostics/sessions/${_segment(sessionId)}/answers',
+        data: {
+          'questionId': questionId,
+          if (answerValue != null && answerValue.isNotEmpty)
+            'answerValue': answerValue,
+          if (answerText != null && answerText.isNotEmpty)
+            'answerText': answerText,
+        },
+      ),
+    ),
+  );
+
+  Future<Map<String, dynamic>> diagnosticResult(String id) async =>
+      _object(await _api.get('/diagnostics/sessions/${_segment(id)}/result'));
+
+  Future<List<Map<String, dynamic>>> diagnosticHistory() async =>
+      _list(await _api.get('/diagnostics/history')).map(_object).toList();
+
+  static String _segment(String value) => Uri.encodeComponent(value);
+
+  static Map<String, dynamic> _object(dynamic value) {
+    if (value is Map)
+      return value.map((key, value) => MapEntry(key.toString(), value));
+    return <String, dynamic>{};
+  }
+
+  static List<dynamic> _list(dynamic value) {
+    if (value is List) return value;
+    if (value is Map) {
+      for (final key in [
+        'items',
+        'results',
+        'records',
+        'notifications',
+        'motorcycles',
+        'sessions',
+        'schedules',
+        'components',
+        'inspections',
+        'history',
+      ]) {
+        if (value[key] is List) return value[key] as List;
+      }
+    }
+    return const [];
+  }
+}
