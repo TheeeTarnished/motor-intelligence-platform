@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../data/component_health.dart';
+import '../data/motor_images.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
@@ -26,7 +27,6 @@ class AppPalette {
 final _km = NumberFormat.decimalPattern('id_ID');
 final _rupiah = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 final _day = DateFormat('d MMM yyyy', 'id_ID');
-const _motorImage = 'assets/images/motorcycles/motorcycle_01.png';
 
 String _enc(String value) => Uri.encodeComponent(value);
 
@@ -399,7 +399,7 @@ class _ConditionSummaryCard extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Flexible(
-              child: Image.asset(_motorImage, height: 130, fit: BoxFit.contain,
+              child: Image.asset(motorImageFor(bundle.motor), height: 130, fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 90, color: AppPalette.primary)),
             ),
           ],
@@ -621,7 +621,7 @@ class _MotorHeroCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Center(
-              child: Image.asset(_motorImage, height: 150, fit: BoxFit.contain,
+              child: Image.asset(motorImageFor(motor), height: 150, fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 96, color: Colors.white)),
             ),
             const SizedBox(height: 4),
