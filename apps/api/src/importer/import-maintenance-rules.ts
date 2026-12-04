@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { readFile } from 'fs/promises';
 import { z } from 'zod';
 import { maintenanceRuleImportFileSchema } from './rules.schema';
+import { categoryRuleFileSchema, importCategoryRules } from './category-rules';
 
 type MaintenanceRuleImportFile = z.infer<typeof maintenanceRuleImportFileSchema>;
 type RuleInput = MaintenanceRuleImportFile['rules'][number];
@@ -72,8 +73,20 @@ export async function importMaintenanceRules(prisma: any, parsed: MaintenanceRul
 async function main() {
   const filePath = process.argv[2];
   if (!filePath) throw new Error('Usage: npm run import:rules -- <rules.json>');
-  const parsed = maintenanceRuleImportFileSchema.parse(JSON.parse(await readFile(filePath, 'utf8')));
+  const raw = JSON.parse(await readFile(filePath, 'utf8'));
   const prisma = new PrismaClient();
+  // Category files (vehicleCategory at the top) use the category importer; older per-model files keep working.
+  if (raw && typeof raw === 'object' && 'vehicleCategory' in raw) {
+    try {
+      const file = categoryRuleFileSchema.parse(raw);
+      const result = await importCategoryRules(prisma, file);
+      console.log(`Imported ${file.vehicleCategory} rules ${file.sourceVersion}: ${result.rulesCreated} created, ${result.rulesUpdated} updated, ${result.componentsCreated} new components, ${result.models} covered models.`);
+    } finally {
+      await prisma.$disconnect();
+    }
+    return;
+  }
+  const parsed = maintenanceRuleImportFileSchema.parse(raw);
   try {
     const result = await importMaintenanceRules(prisma, parsed);
     console.log(`Imported ${parsed.rules.length} maintenance rules (${result.created} created, ${result.updated} updated; ${parsed.sourceProfileVersion}).`);

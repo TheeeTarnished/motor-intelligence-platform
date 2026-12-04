@@ -14,8 +14,19 @@ export class MotorcyclesService {
 
   list(ownerId: string) { return this.prisma.db.motorcycle.findMany({ where: { ownerId }, select: motorcycleSelect, orderBy: { createdAt: 'desc' } }); }
 
+  /** Cooling type stated by the maintenance data source for this exact model, when the user did not give one. */
+  private async sourcedCoolingType(brand?: string | null, model?: string | null): Promise<string | null> {
+    if (!brand || !model) return null;
+    const found = await this.prisma.db.maintenanceSourceModel.findFirst({
+      where: { isActive: true, brand: { equals: brand.trim(), mode: 'insensitive' }, model: { equals: model.trim(), mode: 'insensitive' }, coolingType: { not: null } },
+      select: { coolingType: true },
+    });
+    return found?.coolingType ?? null;
+  }
+
   async create(ownerId: string, dto: CreateMotorcycleDto) {
-    return this.prisma.db.motorcycle.create({ data: { ...dto, ownerId }, select: motorcycleSelect });
+    const coolingType = dto.coolingType ?? await this.sourcedCoolingType(dto.brand, dto.model);
+    return this.prisma.db.motorcycle.create({ data: { ...dto, coolingType, ownerId }, select: motorcycleSelect });
   }
 
   async get(ownerId: string, id: string) {
@@ -25,14 +36,19 @@ export class MotorcyclesService {
   }
 
   async update(ownerId: string, id: string, dto: UpdateMotorcycleDto) {
-    await this.get(ownerId, id);
+    const existing = await this.get(ownerId, id);
     if (dto.currentOdometer !== undefined) {
       const current = await this.prisma.db.motorcycle.findUnique({ where: { id }, select: { currentOdometer: true } });
       if (current?.currentOdometer != null && dto.currentOdometer < current.currentOdometer) {
         throw new BadRequestException({ code: 'ODOMETER_CANNOT_DECREASE', message: 'Odometer cannot be decreased' });
       }
     }
-    return this.prisma.db.motorcycle.update({ where: { id }, data: dto, select: motorcycleSelect });
+    // A changed model takes the cooling type its data source states, unless the user sets one explicitly.
+    const modelChanged = (dto.brand !== undefined && dto.brand !== existing.brand) || (dto.model !== undefined && dto.model !== existing.model);
+    const data = dto.coolingType === undefined && modelChanged
+      ? { ...dto, coolingType: await this.sourcedCoolingType(dto.brand ?? existing.brand, dto.model ?? existing.model) }
+      : dto;
+    return this.prisma.db.motorcycle.update({ where: { id }, data, select: motorcycleSelect });
   }
 
   async remove(ownerId: string, id: string) {

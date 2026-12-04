@@ -18,6 +18,23 @@ class MotorRepository {
         _object(await _api.patch('/users/me', data: values)),
       );
 
+  /// Profile photo bytes, or null when the user has none (404).
+  Future<Uint8List?> avatarBytes() async {
+    try {
+      return await _bytes('/users/me/avatar');
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> uploadAvatar(Uint8List bytes, String fileName) async => _api.dio.put<dynamic>(
+    '/users/me/avatar',
+    data: FormData.fromMap({'photo': MultipartFile.fromBytes(bytes, filename: fileName)}),
+  );
+
+  Future<void> deleteAvatar() async => _api.delete('/users/me/avatar');
+
   Future<List<Motorcycle>> motorcycles() async =>
       _list(await _api.get('/motorcycles'))
           .map((item) => Motorcycle.fromJson(_object(item)))

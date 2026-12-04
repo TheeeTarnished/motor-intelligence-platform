@@ -10,6 +10,7 @@ import '../providers/app_providers.dart';
 import 'common.dart';
 import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
 import 'motor_dashboard.dart' show AppBottomNav;
+import 'user_avatar.dart';
 
 final _currency = NumberFormat.currency(
   locale: 'id_ID',
@@ -907,7 +908,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const CircleAvatar(radius: 36, child: Icon(Icons.person, size: 38)),
+          Center(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => onProfilePhotoTap(context, ref),
+                  child: const UserAvatar(radius: 48),
+                ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: IconButton.filled(
+                    tooltip: 'Foto profil',
+                    onPressed: () => onProfilePhotoTap(context, ref),
+                    icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 20),
           Text('Informasi akun', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 14),

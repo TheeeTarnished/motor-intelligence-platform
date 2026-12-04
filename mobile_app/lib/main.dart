@@ -8,6 +8,7 @@ import 'ui/app_screens.dart';
 import 'ui/auth/login_screen.dart';
 import 'ui/auth/register_screen.dart';
 import 'ui/diagnostic_screens.dart';
+import 'ui/maintenance_screens.dart';
 import 'ui/motor_dashboard.dart';
 
 void main() async {
@@ -67,10 +68,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/motorcycles/:id/schedule',
+        builder: (context, state) =>
+            ServiceScheduleScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/components',
+        builder: (context, state) =>
+            ComponentsScreen(id: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: '/motorcycles/:id/components/:componentId',
-        builder: (context, state) => ComponentDetailScreen(
+        builder: (context, state) => MaintenanceDetailScreen(
           motorcycleId: state.pathParameters['id']!,
           componentId: state.pathParameters['componentId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/service/new',
+        builder: (context, state) => RecordServiceScreen(
+          motorcycleId: state.pathParameters['id']!,
+          componentId: state.uri.queryParameters['component'],
+          task: state.uri.queryParameters['task'],
         ),
       ),
       GoRoute(
@@ -157,6 +176,7 @@ class MotorIntelligenceApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamily: 'PlusJakartaSans',
         colorScheme: ColorScheme.fromSeed(seedColor: AppPalette.primary),
         scaffoldBackgroundColor: AppPalette.background,
         inputDecorationTheme: InputDecorationTheme(

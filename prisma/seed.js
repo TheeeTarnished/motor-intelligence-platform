@@ -13,13 +13,19 @@ const components = [
   ['cooling-system', 'Sistem pendingin', 'cooling'],
 ];
 
+// Parts that only exist on some kinds of motorcycle; other categories never see them.
+const applicability = {
+  'chain-gears': { categories: ['manual_non_clutch', 'manual_clutch'] },
+  'cooling-system': { coolingTypes: ['liquid'] },
+};
+
 async function main() {
   for (const [code, name, category] of components) {
     const existingByCode = await prisma.component.findUnique({ where: { code } });
     if (existingByCode) {
       await prisma.component.update({
         where: { id: existingByCode.id },
-        data: { name, category, isActive: true },
+        data: { name, category, isActive: true, ...(applicability[code] ? { applicability: applicability[code] } : {}) },
       });
       continue;
     }
@@ -34,7 +40,7 @@ async function main() {
     }
 
     await prisma.component.create({
-      data: { code, name, category, isActive: true },
+      data: { code, name, category, isActive: true, ...(applicability[code] ? { applicability: applicability[code] } : {}) },
     });
   }
 

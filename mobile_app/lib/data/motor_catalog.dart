@@ -24,12 +24,12 @@ const motorCategories = [
 // Data placeholder sementara (akan ditambah/diperbarui oleh pengguna)
 const motorModelsByBrandAndCategory = {
   'Honda': {
-    'matic': ['Beat', 'Vario 125', 'Vario 160', 'Scoopy', 'PCX 160', 'ADV 160', 'Stylo 160'],
+    'matic': ['Beat', 'BeAT Street', 'Genio', 'Vario 125', 'Vario 160', 'Scoopy', 'PCX 160', 'ADV 160', 'Stylo 160'],
     'manual_non_clutch': ['Supra X 125', 'Supra Fit', 'Revo X'],
     'manual_clutch': ['CB150R', 'CBR150R', 'CRF150L', 'CB150X', 'CBR250RR', 'Verza 150'],
   },
   'Yamaha': {
-    'matic': ['Mio M3', 'Mio Z', 'Fino 125', 'Soul GT', 'Lexi LX 155', 'Nmax', 'Aerox 155', 'Xmax Connected', 'Gear 125'],
+    'matic': ['Mio M3', 'Mio Z', 'Fino 125', 'Soul GT', 'Lexi LX 155', 'Nmax', 'Aerox 155', 'Xmax Connected', 'Gear 125', 'Fazzio', 'Grand Filano'],
     'manual_non_clutch': ['Jupiter Z1', 'Vega Force'],
     'manual_clutch': ['V-Ixion', 'YZF-R15', 'YZF-R25', 'MT-15', 'WR155R', 'XSR 155'],
   },

@@ -5,12 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../data/component_health.dart';
 import '../data/motor_images.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
-import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
+import 'maintenance_screens.dart';
+import 'user_avatar.dart';
 
 /// Visual language of the redesign: white surfaces, navy/blue accent, green/orange/red status.
 class AppPalette {
@@ -29,34 +29,6 @@ final _rupiah = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDig
 final _day = DateFormat('d MMM yyyy', 'id_ID');
 
 String _enc(String value) => Uri.encodeComponent(value);
-
-/// Status shown for a schedule. Colours follow the sourced due point only;
-/// no "good/warning" thresholds are invented while they are undecided.
-({String label, Color color, IconData icon}) scheduleStatus(MaintenanceSchedule schedule) {
-  switch (schedule.status) {
-    case 'overdue':
-      return (label: 'Lewat jadwal', color: AppPalette.danger, icon: Icons.error_outline);
-    case 'due':
-      return (label: 'Jatuh tempo', color: AppPalette.warning, icon: Icons.schedule);
-    case 'upcoming':
-      return (label: 'Belum jatuh tempo', color: AppPalette.good, icon: Icons.check_circle_outline);
-    default:
-      return (label: 'Belum ada riwayat servis', color: AppPalette.muted, icon: Icons.help_outline);
-  }
-}
-
-IconData componentIcon(String? code, String title) {
-  final text = '${code ?? ''} $title'.toLowerCase();
-  if (text.contains('oil') || text.contains('oli')) return Icons.water_drop_outlined;
-  if (text.contains('brake') || text.contains('rem')) return Icons.album_outlined;
-  if (text.contains('tire') || text.contains('ban')) return Icons.trip_origin;
-  if (text.contains('battery') || text.contains('aki')) return Icons.battery_charging_full;
-  if (text.contains('chain') || text.contains('rantai')) return Icons.link;
-  if (text.contains('spark') || text.contains('busi')) return Icons.bolt;
-  if (text.contains('filter')) return Icons.grid_view;
-  if (text.contains('cool') || text.contains('pendingin')) return Icons.ac_unit;
-  return Icons.settings_outlined;
-}
 
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({super.key, required this.index});
@@ -108,35 +80,15 @@ Widget _sectionLabel(String text, {Widget? trailing}) => Padding(
   ),
 );
 
-class _ConditionRing extends StatelessWidget {
-  const _ConditionRing({required this.percent, required this.color});
-  final int? percent;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 30,
-    height: 30,
-    child: CircularProgressIndicator(
-      value: percent == null ? 0 : percent! / 100,
-      strokeWidth: 4,
-      color: color,
-      backgroundColor: color.withValues(alpha: 0.15),
-    ),
-  );
-}
-
 /// Data for one motorcycle shown on the home and "Motor Saya" screens.
 class _MotorBundle {
-  _MotorBundle(this.motor, this.schedules, this.checklist, this.components);
+  _MotorBundle(this.motor, this.schedules, this.checklist);
   final Motorcycle motor;
   final ScheduleOverview schedules;
   final WeeklyChecklist? checklist;
-  final List<ComponentHealth> components;
 
-  int? get score => motorScore(components);
-  DateTime? get updatedAt => components.map((c) => c.updatedAt).whereType<DateTime>().fold<DateTime?>(
-        null, (latest, d) => latest == null || d.isAfter(latest) ? d : latest);
+  /// Items that need the user: overdue first, then due.
+  List<MaintenanceSchedule> get attention => schedules.schedules.where((s) => s.status == 'overdue' || s.status == 'due').toList();
 }
 
 Future<_MotorBundle> _loadBundle(WidgetRef ref, Motorcycle motor) async {
@@ -144,42 +96,32 @@ Future<_MotorBundle> _loadBundle(WidgetRef ref, Motorcycle motor) async {
   final results = await Future.wait<Object?>([
     repo.scheduleOverview(motor.id),
     repo.weeklyChecklist(motor.id).then<Object?>((value) => value, onError: (_) => null),
-    repo.diagnosticComponents().then<Object?>((value) => value, onError: (_) => <DiagnosticCatalogComponent>[]),
-    repo.diagnosticHistory().then<Object?>((value) => value, onError: (_) => <Map<String, dynamic>>[]),
   ]);
-  final overview = results[0]! as ScheduleOverview;
-  return _MotorBundle(
-    motor,
-    overview,
-    results[1] as WeeklyChecklist?,
-    buildComponentHealth(
-      motor: motor,
-      catalog: results[2]! as List<DiagnosticCatalogComponent>,
-      schedules: overview.schedules,
-      history: results[3]! as List<Map<String, dynamic>>,
-    ),
-  );
+  return _MotorBundle(motor, results[0]! as ScheduleOverview, results[1] as WeeklyChecklist?);
 }
 
-({String label, Color color}) healthStyle(HealthStatus status) => switch (status) {
-  HealthStatus.good => (label: 'Baik', color: AppPalette.good),
-  HealthStatus.replaceSoon => (label: 'Perlu Diperiksa', color: AppPalette.warning),
-  HealthStatus.replaceNow => (label: 'Perlu Diganti', color: AppPalette.danger),
-  HealthStatus.unknown => (label: 'Belum dinilai', color: AppPalette.muted),
-};
+const _categoryLabels = {'matic': 'Matic', 'manual_non_clutch': 'Bebek', 'manual_clutch': 'Kopling'};
 
-String _scoreLabel(int score) => switch (statusForPercent(score)) {
-  HealthStatus.good => 'BAIK',
-  HealthStatus.replaceSoon => 'PERLU PERHATIAN',
-  _ => 'PERLU TINDAKAN',
-};
+/// Counts by status; every number comes from the sourced schedule, nothing is averaged or invented.
+class _StatusSummary extends StatelessWidget {
+  const _StatusSummary({required this.overview});
+  final ScheduleOverview overview;
 
-String _updatedText(DateTime? at) {
-  if (at == null) return 'Belum ada pemeriksaan';
-  final local = at.toLocal();
-  final now = DateTime.now();
-  final sameDay = local.year == now.year && local.month == now.month && local.day == now.day;
-  return sameDay ? 'Hari ini, ${DateFormat('HH:mm').format(local)}' : _day.format(local);
+  @override
+  Widget build(BuildContext context) {
+    Widget cell(String status) {
+      final style = statusStyle(status);
+      return Expanded(
+        child: Column(
+          children: [
+            Text('${overview.count(status)}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: style.color)),
+            Text(status == 'unknown' ? 'Perlu data' : style.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: AppPalette.muted)),
+          ],
+        ),
+      );
+    }
+    return Row(children: [cell('overdue'), cell('due'), cell('upcoming'), cell('unknown')]);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +142,7 @@ class _HomeData {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   late Future<_HomeData> _future;
   String? _selectedId;
 
@@ -236,7 +179,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final user = ref.watch(authProvider).whenOrNull(data: (u) => u);
     final firstName = (user?.name?.trim().isNotEmpty == true ? user!.name! : 'Pengendara').split(' ').first;
     return Scaffold(
+      key: _scaffoldKey,
       backgroundColor: AppPalette.background,
+      drawer: _HomeDrawer(name: user?.name, email: user?.email, onOpen: _open),
       bottomNavigationBar: const AppBottomNav(index: 0),
       body: SafeArea(
         child: FutureBuilder<_HomeData>(
@@ -255,7 +200,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     children: [
                       IconButton(
                         tooltip: 'Menu',
-                        onPressed: () => _showMenu(context),
+                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                         icon: const Icon(Icons.menu, size: 28),
                       ),
                       const Spacer(),
@@ -295,9 +240,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               .toList(),
                         ),
                       ),
-                    _ConditionSummaryCard(bundle: bundle, onTap: () => _open('/motorcycles/${_enc(bundle.motor.id)}')),
-                    _sectionLabel('Ringkasan Komponen'),
-                    _ComponentSummaryList(bundle: bundle, onOpen: _open),
+                    _MotorSummaryCard(bundle: bundle, onTap: () => _open('/motorcycles/${_enc(bundle.motor.id)}')),
+                    _sectionLabel('Perlu Perhatian'),
+                    _AttentionList(bundle: bundle, onOpen: _open),
                     const SizedBox(height: 16),
                     _RecommendationCard(bundle: bundle, onOpen: _open),
                   ],
@@ -309,32 +254,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
   }
+}
 
-  void _showMenu(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        Widget item(IconData icon, String label, String path) => ListTile(
-          leading: Icon(icon, color: AppPalette.primary),
-          title: Text(label),
-          onTap: () {
-            Navigator.pop(sheetContext);
-            _open(path);
-          },
-        );
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              item(Icons.health_and_safety_outlined, 'Pemeriksaan komponen (AI)', '/diagnostics'),
-              item(Icons.history, 'Riwayat pemeriksaan', '/diagnostics/history'),
-              item(Icons.notifications_none, 'Notifikasi', '/notifications'),
-              item(Icons.add, 'Tambah motor', '/motorcycles/new'),
-            ],
-          ),
-        );
+/// Side menu opened by the ☰ button at the top left of Beranda.
+class _HomeDrawer extends StatelessWidget {
+  const _HomeDrawer({required this.name, required this.email, required this.onOpen});
+  final String? name;
+  final String? email;
+  final Future<void> Function(String) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(IconData icon, String label, String path, {bool replace = false}) => ListTile(
+      leading: Icon(icon, color: AppPalette.primary),
+      title: Text(label),
+      onTap: () {
+        Navigator.pop(context);
+        if (replace) {
+          context.go(path);
+        } else {
+          onOpen(path);
+        }
       },
+    );
+    return Drawer(
+      backgroundColor: Colors.white,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+              color: AppPalette.primary,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const UserAvatar(radius: 30, background: Colors.white),
+                  const SizedBox(height: 12),
+                  Text(name?.trim().isNotEmpty == true ? name! : 'Pengendara',
+                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                  if (email != null) Text(email!, style: const TextStyle(color: Colors.white70)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            item(Icons.home_outlined, 'Beranda', '/home', replace: true),
+            item(Icons.two_wheeler, 'Motor Saya', '/motorcycles', replace: true),
+            item(Icons.health_and_safety_outlined, 'Pemeriksaan komponen (AI)', '/diagnostics'),
+            item(Icons.history, 'Riwayat pemeriksaan', '/diagnostics/history'),
+            item(Icons.notifications_none, 'Notifikasi', '/notifications'),
+            item(Icons.add, 'Tambah motor', '/motorcycles/new'),
+            const Divider(),
+            item(Icons.person_outline, 'Profil', '/profile', replace: true),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -358,50 +333,43 @@ class _EmptyMotorCard extends StatelessWidget {
   );
 }
 
-class _ConditionSummaryCard extends StatelessWidget {
-  const _ConditionSummaryCard({required this.bundle, required this.onTap});
+class _MotorSummaryCard extends StatelessWidget {
+  const _MotorSummaryCard({required this.bundle, required this.onTap});
   final _MotorBundle bundle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final score = bundle.score;
-    final color = score == null ? AppPalette.muted : healthStyle(statusForPercent(score)).color;
+    final motor = bundle.motor;
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
       child: _Panel(
         padding: const EdgeInsets.all(18),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Kondisi Motor', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 10),
-                  Text(score == null ? 'BELUM DINILAI' : _scoreLabel(score),
-                      style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 18)),
-                  Text.rich(TextSpan(children: [
-                    TextSpan(text: score == null ? '—' : '$score', style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: Colors.black87)),
-                    const TextSpan(text: '/100', style: TextStyle(fontSize: 18, color: AppPalette.primary, fontWeight: FontWeight.w600)),
-                  ])),
-                  const SizedBox(height: 8),
-                  const Text('Terakhir diperbarui', style: TextStyle(fontSize: 12, color: AppPalette.muted)),
-                  Text(_updatedText(bundle.updatedAt), style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
-                  if (score == null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('Periksa komponen atau catat servis untuk melihat skor.', style: TextStyle(fontSize: 11, color: AppPalette.muted)),
-                    ),
-                ],
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(motor.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
+                      Text('${motor.productionYear ?? '-'} · ${_categoryLabels[motor.category] ?? '-'} · ${_km.format(motor.odometerKm ?? 0)} km',
+                          style: const TextStyle(color: AppPalette.muted)),
+                    ],
+                  ),
+                ),
+                Image.asset(motorImageFor(motor), height: 80, width: 110, fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 56, color: AppPalette.primary)),
+              ],
             ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Image.asset(motorImageFor(bundle.motor), height: 130, fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 90, color: AppPalette.primary)),
-            ),
+            const Divider(height: 24),
+            if (bundle.schedules.reliable)
+              _StatusSummary(overview: bundle.schedules)
+            else
+              Text(bundle.schedules.message ?? 'Jadwal servis belum dapat dihitung.', style: const TextStyle(color: AppPalette.muted)),
           ],
         ),
       ),
@@ -409,38 +377,37 @@ class _ConditionSummaryCard extends StatelessWidget {
   }
 }
 
-class _ComponentSummaryList extends StatelessWidget {
-  const _ComponentSummaryList({required this.bundle, required this.onOpen});
+class _AttentionList extends StatelessWidget {
+  const _AttentionList({required this.bundle, required this.onOpen});
   final _MotorBundle bundle;
   final Future<void> Function(String) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final components = bundle.components;
-    if (components.isEmpty) return const _Panel(child: Text('Katalog komponen belum tersedia dari server.'));
+    final motorPath = '/motorcycles/${_enc(bundle.motor.id)}';
+    if (!bundle.schedules.reliable) return ScheduleUnavailableCard(overview: bundle.schedules);
+    final items = bundle.attention.take(4).toList();
+    if (items.isEmpty) {
+      return _Panel(
+        child: Row(children: [
+          const Icon(Icons.check_circle_outline, color: AppPalette.good),
+          const SizedBox(width: 12),
+          Expanded(child: Text(bundle.schedules.count('unknown') > 0
+              ? 'Belum ada yang jatuh tempo. ${bundle.schedules.count('unknown')} perawatan masih butuh data servis terakhir.'
+              : 'Belum ada perawatan yang jatuh tempo.')),
+        ]),
+      );
+    }
     return _Panel(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        children: [
-          for (final health in components) ...[
-            ListTile(
-              leading: Icon(componentIcon(health.component.code, health.component.name), color: healthStyle(health.status).color),
-              title: Text(health.component.name),
-              subtitle: Text(healthStyle(health.status).label, style: TextStyle(color: healthStyle(health.status).color, fontSize: 12)),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(health.percent == null ? '—' : '${health.percent}%', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 10),
-                  _ConditionRing(percent: health.percent, color: healthStyle(health.status).color),
-                ],
-              ),
-              onTap: () => onOpen('/motorcycles/${_enc(bundle.motor.id)}/components/${_enc(health.component.id)}'),
-            ),
-            if (health != components.last) const Divider(height: 1, indent: 16, endIndent: 16),
-          ],
+      padding: EdgeInsets.zero,
+      child: Column(children: [
+        for (final s in items) ...[
+          ScheduleRow(schedule: s, onTap: s.componentId == null ? null : () => onOpen('$motorPath/components/${_enc(s.componentId!)}')),
+          if (s != items.last) const Divider(height: 1, indent: 50),
         ],
-      ),
+        if (bundle.attention.length > items.length)
+          TextButton(onPressed: () => onOpen('$motorPath/schedule'), child: Text('Lihat ${bundle.attention.length - items.length} lainnya')),
+      ]),
     );
   }
 }
@@ -453,27 +420,20 @@ class _RecommendationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motorPath = '/motorcycles/${_enc(bundle.motor.id)}';
-    final ranked = bundle.components.where((c) => c.percent != null).toList()..sort((a, b) => a.percent!.compareTo(b.percent!));
-    final worst = ranked.firstOrNull;
+    final first = bundle.attention.firstOrNull;
     final String text;
     final String target;
-    if (worst != null && worst.status != HealthStatus.good) {
-      final remainingKm = worst.schedule?.remainingKm;
-      final when = worst.status == HealthStatus.replaceNow
-          ? 'sesegera mungkin'
-          : remainingKm != null && remainingKm > 0
-              ? 'dalam ${_km.format(remainingKm)} km ke depan'
-              : 'dalam waktu dekat';
-      text = '${worst.status == HealthStatus.replaceNow ? 'Ganti/periksa' : 'Periksa'} ${worst.component.name.toLowerCase()} $when';
-      target = '$motorPath/components/${_enc(worst.component.id)}';
+    if (first != null) {
+      text = recommendationText(first);
+      target = first.componentId == null ? '$motorPath/schedule' : '$motorPath/components/${_enc(first.componentId!)}';
     } else if (bundle.checklist?.isDue == true) {
-      text = 'Lakukan checklist mingguan: ban, lampu, rem, dan oli';
+      text = 'Lakukan checklist mingguan: ban, lampu, rem, dan oli.';
       target = '$motorPath/checklist';
-    } else if (ranked.isEmpty) {
-      text = 'Periksa kondisi komponen motormu lewat pemeriksaan awal';
-      target = '/diagnostics';
+    } else if (bundle.schedules.reliable && bundle.schedules.count('unknown') > 0) {
+      text = 'Catat servis terakhir motormu agar jadwal perawatan bisa dihitung.';
+      target = '$motorPath/service/new';
     } else {
-      text = 'Semua komponen yang dinilai dalam kondisi baik';
+      text = 'Tidak ada tindakan mendesak. Tetap catat setiap servis.';
       target = motorPath;
     }
     return Material(
@@ -646,7 +606,6 @@ class MotorcycleDetailScreen extends ConsumerStatefulWidget {
 
 class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen> {
   late Future<_MotorBundle> _future = _load();
-  bool _showAll = false;
 
   Future<_MotorBundle> _load() async {
     final motor = await ref.read(motorRepositoryProvider).motorcycle(widget.id);
@@ -712,49 +671,58 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
         if (snapshot.connectionState != ConnectionState.done) return loadingView();
         if (snapshot.hasError) return errorView(snapshot.error!, _reload);
         final bundle = snapshot.data!;
-        final components = bundle.components;
-        final visible = _showAll ? components : components.take(6).toList();
+        final motor = bundle.motor;
+        final overview = bundle.schedules;
+        final cooling = switch (overview.coolingType ?? motor.coolingType) {
+          'liquid' => 'Pendingin cair',
+          'air' => 'Pendingin udara',
+          _ => null,
+        };
         return RefreshIndicator(
           onRefresh: _reload,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
             children: [
-              _MotorHeroCard(motor: bundle.motor, onEdit: () => _open('$_path/edit')),
-              _sectionLabel('Komponen Motor'),
-              if (components.isEmpty)
-                const _Panel(child: Text('Katalog komponen belum tersedia dari server.'))
-              else
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.45,
-                  children: visible.map((h) => _ComponentTile(health: h, onTap: () => _open('$_path/components/${_enc(h.component.id)}'))).toList(),
+              _MotorHeroCard(motor: motor, onEdit: () => _open('$_path/edit')),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                Chip(label: Text(_categoryLabels[motor.category] ?? 'Kategori belum diisi'), visualDensity: VisualDensity.compact),
+                if (cooling != null) Chip(label: Text(cooling), visualDensity: VisualDensity.compact),
+                ActionChip(
+                  avatar: const Icon(Icons.speed, size: 18),
+                  label: Text('${_km.format(motor.odometerKm ?? 0)} km · Perbarui'),
+                  onPressed: () => _open('$_path/odometer'),
                 ),
-              if (components.length > 6) ...[
-                const SizedBox(height: 12),
-                _Panel(
-                  padding: EdgeInsets.zero,
-                  child: ListTile(
-                    title: Center(child: Text(_showAll ? 'Tampilkan Lebih Sedikit' : 'Lihat Semua Komponen')),
-                    trailing: Icon(_showAll ? Icons.expand_less : Icons.chevron_right),
-                    onTap: () => setState(() {
-                      _showAll = !_showAll;
-                    }),
+              ]),
+              _sectionLabel('Ringkasan Perawatan'),
+              if (!overview.reliable)
+                ScheduleUnavailableCard(overview: overview)
+              else ...[
+                _Panel(child: _StatusSummary(overview: overview)),
+                if (bundle.attention.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _Panel(
+                    padding: EdgeInsets.zero,
+                    child: Column(children: [
+                      for (final s in bundle.attention.take(3)) ...[
+                        ScheduleRow(schedule: s, onTap: s.componentId == null ? null : () => _open('$_path/components/${_enc(s.componentId!)}')),
+                        if (s != bundle.attention.take(3).last) const Divider(height: 1, indent: 50),
+                      ],
+                    ]),
                   ),
-                ),
+                ],
               ],
-              if (!bundle.schedules.reliable)
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text('Belum ada data jadwal bersumber untuk motor ini; persentase berasal dari hasil pemeriksaan komponen.',
-                      style: TextStyle(fontSize: 11, color: AppPalette.muted)),
-                ),
-              _sectionLabel('Kelola'),
-              _MenuTile(icon: Icons.speed, title: 'Catat odometer', subtitle: 'Perbarui kilometer motor', onTap: () => _open('$_path/odometer')),
-              _MenuTile(icon: Icons.build_outlined, title: 'Riwayat perawatan & foto', subtitle: 'Catat servis, penggantian, pemeriksaan, dan foto bukti', onTap: () => _open('$_path/maintenance')),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(50)),
+                onPressed: () => _open('$_path/service/new'),
+                icon: const Icon(Icons.add_task),
+                label: const Text('Catat servis'),
+              ),
+              _sectionLabel('Perawatan'),
+              _MenuTile(icon: Icons.event_note, title: 'Jadwal servis', subtitle: 'Terlewat, jatuh tempo, dan berikutnya', onTap: () => _open('$_path/schedule')),
+              _MenuTile(icon: Icons.build_circle_outlined, title: 'Komponen', subtitle: 'Komponen motor dan status perawatannya', onTap: () => _open('$_path/components')),
+              _MenuTile(icon: Icons.history, title: 'Riwayat servis & foto', subtitle: 'Semua catatan servis, pemeriksaan, dan foto bukti', onTap: () => _open('$_path/maintenance')),
               _MenuTile(
                 icon: Icons.checklist,
                 title: 'Checklist mingguan',
@@ -766,6 +734,7 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
                 highlight: bundle.checklist?.isDue == true,
                 onTap: () => _open('$_path/checklist'),
               ),
+              _sectionLabel('Lainnya'),
               _MenuTile(icon: Icons.payments_outlined, title: 'Biaya perawatan', subtitle: 'Total per bulan & tahun dari riwayatmu', onTap: () => _open('$_path/costs')),
               _MenuTile(icon: Icons.ios_share, title: 'Bagikan riwayat servis', subtitle: 'Tautan baca-saja & unduh PDF', onTap: () => _open('$_path/share')),
             ],
@@ -774,47 +743,6 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
       },
     ),
   );
-}
-
-class _ComponentTile extends StatelessWidget {
-  const _ComponentTile({required this.health, this.onTap});
-  final ComponentHealth health;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = healthStyle(health.status);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: _Panel(
-        borderColor: health.status == HealthStatus.replaceSoon || health.status == HealthStatus.replaceNow ? style.color.withValues(alpha: 0.6) : null,
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Icon(componentIcon(health.component.code, health.component.name), size: 32, color: health.status == HealthStatus.unknown ? Colors.black54 : style.color),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(health.component.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                  const SizedBox(height: 4),
-                  Text(health.percent == null ? '—' : '${health.percent}%', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: style.color)),
-                  Text(style.label, maxLines: 1, style: TextStyle(fontSize: 12, color: style.color)),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _MenuTile extends StatelessWidget {
@@ -842,238 +770,6 @@ class _MenuTile extends StatelessWidget {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Detail komponen
-// ---------------------------------------------------------------------------
-
-class ComponentDetailScreen extends ConsumerStatefulWidget {
-  const ComponentDetailScreen({super.key, required this.motorcycleId, required this.componentId});
-  final String motorcycleId;
-  final String componentId;
-  @override
-  ConsumerState<ComponentDetailScreen> createState() => _ComponentDetailScreenState();
-}
-
-class _ComponentDetailScreenState extends ConsumerState<ComponentDetailScreen> {
-  late Future<_MotorBundle> _future = _load();
-  bool _starting = false;
-
-  Future<_MotorBundle> _load() async {
-    final motor = await ref.read(motorRepositoryProvider).motorcycle(widget.motorcycleId);
-    return _loadBundle(ref, motor);
-  }
-
-  Future<void> _reload() async {
-    final next = _load();
-    setState(() {
-      _future = next;
-    });
-    await next;
-  }
-
-  Future<void> _startInspection(Motorcycle motor, DiagnosticCatalogComponent catalog) async {
-    final component = DiagnosticComponent.forCatalog(catalog)?.bind(catalog);
-    if (component == null) {
-      showError(context, StateError('Belum ada daftar pertanyaan untuk komponen ini.'));
-      return;
-    }
-    setState(() {
-      _starting = true;
-    });
-    try {
-      final session = await ref.read(motorRepositoryProvider).startDiagnostic(motor.id, catalog.id);
-      if (!mounted) return;
-      await context.push('/diagnostics/interview/${_enc(catalog.code)}', extra: DiagnosticRouteArgs(motor, component, session));
-      if (mounted) _reload();
-    } catch (error) {
-      if (mounted) showError(context, error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _starting = false;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Detail Komponen', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
-    bottomNavigationBar: const AppBottomNav(index: 1),
-    body: FutureBuilder<_MotorBundle>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) return loadingView();
-        if (snapshot.hasError) return errorView(snapshot.error!, _reload);
-        final bundle = snapshot.data!;
-        final health = bundle.components.where((c) => c.component.id == widget.componentId).firstOrNull;
-        if (health == null) return errorView(StateError('Komponen tidak berlaku untuk motor ini.'), _reload);
-        final style = healthStyle(health.status);
-        final schedule = health.schedule;
-        final diagnosis = health.diagnosis;
-        final motorPath = '/motorcycles/${_enc(widget.motorcycleId)}';
-        final remaining = <String>[
-          if (schedule?.remainingKm != null)
-            schedule!.remainingKm! >= 0 ? '± ${_km.format(schedule.remainingKm)} km' : 'lewat ${_km.format(-schedule.remainingKm!)} km',
-          if (schedule?.remainingDays != null)
-            schedule!.remainingDays! >= 0 ? '${schedule.remainingDays} hari' : 'lewat ${-schedule.remainingDays!} hari',
-        ];
-        return RefreshIndicator(
-          onRefresh: _reload,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-            children: [
-              Center(
-                child: Container(
-                  width: 92,
-                  height: 92,
-                  decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12)]),
-                  child: Icon(componentIcon(health.component.code, health.component.name), size: 46, color: health.status == HealthStatus.unknown ? AppPalette.primary : style.color),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Center(child: Text(health.component.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppPalette.primaryDark))),
-              Center(child: Text(style.label, style: TextStyle(color: style.color, fontWeight: FontWeight.w600))),
-              const SizedBox(height: 16),
-              _Panel(
-                child: Column(
-                  children: [
-                    Row(children: [
-                      const Expanded(child: Text('Kondisi Saat Ini')),
-                      Text(health.percent == null ? '—' : '${health.percent}%', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    ]),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(value: (health.percent ?? 0) / 100, minHeight: 8, color: style.color, backgroundColor: AppPalette.border),
-                    ),
-                    const Divider(height: 24),
-                    _kv('Sisa Umur', remaining.isEmpty ? 'Belum ada jadwal bersumber' : remaining.join(' / ')),
-                    _kv('Estimasi Penggantian', schedule?.dueDate != null
-                        ? _day.format(schedule!.dueDate!.toLocal())
-                        : schedule?.dueOdometer != null
-                            ? 'Pada ${_km.format(schedule!.dueOdometer)} km'
-                            : 'Belum bisa diestimasi'),
-                    _kv('Dasar penilaian', switch (health.source) {
-                      'diagnosis' => 'Pemeriksaan ${_updatedText(health.updatedAt)}',
-                      'schedule' => 'Catatan servis & interval manual',
-                      _ => 'Belum ada',
-                    }),
-                    if (schedule?.sourceReference != null)
-                      _kv('Sumber jadwal', '${schedule!.sourceReference}${schedule.sourceVersion == null ? '' : ' (${schedule.sourceVersion})'}'),
-                    if (schedule?.usageProfileApplied == true)
-                      _kv('Pemakaian berat', 'Aturan ${usageProfileLabel(schedule!.usageCondition)} dari sumber'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              _AiInspectionCard(diagnosis: diagnosis, starting: _starting, onStart: () => _startInspection(bundle.motor, health.component)),
-              const SizedBox(height: 18),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                onPressed: () async {
-                  await context.push('$motorPath/maintenance?component=${_enc(health.component.id)}&type=replacement');
-                  if (mounted) _reload();
-                },
-                child: const Text('Catat Penggantian'),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                onPressed: () => context.push('$motorPath/maintenance'),
-                child: const Text('Lihat Riwayat'),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
-}
-
-/// "AI Inspeksi" card from the reference design, filled only with a real saved diagnosis.
-class _AiInspectionCard extends StatelessWidget {
-  const _AiInspectionCard({required this.diagnosis, required this.starting, required this.onStart});
-  final DiagnosisSummary? diagnosis;
-  final bool starting;
-  final VoidCallback onStart;
-
-  @override
-  Widget build(BuildContext context) {
-    final d = diagnosis;
-    return _Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: AppPalette.primary, borderRadius: BorderRadius.circular(6)),
-              child: const Text('AI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(child: Text('AI Inspeksi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-            if (d != null) ...[
-              const Text('Selesai', style: TextStyle(color: AppPalette.good, fontSize: 12)),
-              const SizedBox(width: 4),
-              const Icon(Icons.check_circle, color: AppPalette.good, size: 18),
-            ],
-          ]),
-          const SizedBox(height: 12),
-          if (d == null)
-            const Text('Belum ada pemeriksaan untuk komponen ini. Jawab beberapa pertanyaan gejala untuk mendapatkan persentase kondisi dan rekomendasi.')
-          else ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: AppPalette.primary.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(12)),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.smart_toy_outlined, color: AppPalette.primary),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(d.summary ?? 'Hasil pemeriksaan tersimpan.', style: const TextStyle(color: AppPalette.primaryDark))),
-                ],
-              ),
-            ),
-            if (d.symptoms.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(d.aiExplanation ? 'Hasil Analisis AI' : 'Temuan dari jawaban', style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              for (final symptom in d.symptoms.take(5))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Icon(Icons.check_circle, color: AppPalette.good, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(symptom)),
-                  ]),
-                ),
-            ],
-            if (d.recommendation != null) ...[
-              const SizedBox(height: 10),
-              const Text('Rekomendasi', style: TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Text(d.recommendation!),
-            ],
-            const SizedBox(height: 8),
-            Text(
-              '${d.aiExplanation ? 'Penjelasan oleh AI' : 'Tanpa analisis AI'} • ${_updatedText(d.completedAt)} • pemeriksaan awal, bukan diagnosis mekanik',
-              style: const TextStyle(fontSize: 11, color: AppPalette.muted),
-            ),
-          ],
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: starting ? null : onStart,
-            icon: const Icon(Icons.health_and_safety_outlined),
-            label: Text(d == null ? 'Periksa sekarang' : 'Periksa ulang'),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 Widget _kv(String key, String value) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1460,7 +1156,6 @@ class RecordPhotosScreen extends ConsumerStatefulWidget {
 
 class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
   static const _maxPhotos = 5;
-  static const _maxBytes = 5 * 1024 * 1024;
   late Future<List<ServicePhoto>> _future = _load();
   bool _busy = false;
 
@@ -1477,14 +1172,14 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
   Future<void> _add() async {
     final files = await FilePicker.pickFiles(
       dialogTitle: 'Pilih foto bukti servis',
-      type: FileType.custom,
-      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+      type: FileType.image,
     );
     if (files.isEmpty) return;
     final file = files.first;
     final bytes = await file.readAsBytes();
-    if (bytes.length > _maxBytes) {
-      if (mounted) showError(context, StateError('Ukuran foto maksimal 5 MB.'));
+    final problem = photoProblem(bytes);
+    if (problem != null) {
+      if (mounted) showError(context, StateError(problem));
       return;
     }
     setState(() => _busy = true);
@@ -1520,7 +1215,7 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const _Panel(child: Text('JPG, PNG, atau WebP, maksimal 5 MB per foto dan 5 foto per catatan. Foto hanya bisa dilihat olehmu.')),
+            const _Panel(child: Text('Foto bukti servis hanya bisa dilihat olehmu.')),
             const SizedBox(height: 12),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
