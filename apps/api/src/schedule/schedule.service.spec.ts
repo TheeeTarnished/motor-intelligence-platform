@@ -57,7 +57,7 @@ describe('maintenance schedule profile and due status', () => {
     const prisma = {
       db: {
         motorcycle: { findFirst: jest.fn().mockResolvedValue({ ...motorcycle, currentOdometer: 16500 }) },
-        maintenanceRule: { findMany: jest.fn().mockResolvedValue([rule]) },
+        maintenanceRule: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([rule]) },
         component: { findMany: jest.fn().mockResolvedValue([{ id: 'oil', isActive: true, applicability: null }]) },
         maintenanceRecord: { findMany: jest.fn().mockResolvedValue([
           { id: 'other', performedAt: new Date('2026-03-01'), odometerValue: 15000, items: [{ componentId: 'tyre' }] },
@@ -84,7 +84,7 @@ describe('maintenance schedule profile and due status', () => {
     const prisma = {
       db: {
         motorcycle: { findFirst: jest.fn().mockResolvedValue(motorcycle) },
-        maintenanceRule: { findMany: jest.fn().mockResolvedValue([{ id: 'generic', ...sourcedRule, brand: null }]) },
+        maintenanceRule: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([{ id: "generic", ...sourcedRule, brand: null }]) },
       },
     };
     const service = new ScheduleService(prisma as any);

@@ -24,6 +24,7 @@ model User {
   notifications      Notification[]
   diagnosticSessions DiagnosticSession[]
   auditLogs          AuditLog[]
+  avatar             UserAvatar?
 
   @@index([email])
 }
@@ -55,6 +56,8 @@ model Motorcycle {
   coolingType     String?  @db.VarChar(30)
   frontBrakeType  String?  @db.VarChar(30)
   rearBrakeType   String?  @db.VarChar(30)
+  // fi | carburetor; filled from MaintenanceSourceModel when the source states it.
+  fuelSystem      String?  @db.VarChar(20)
   // normal | heavy_traffic | flood | rough_road | commercial. Changes schedules only via sourced severe-use rules.
   usageProfile    String   @default("normal") @db.VarChar(30)
   createdAt       DateTime @default(now())
@@ -81,6 +84,8 @@ model Component {
   category      String  @db.VarChar(100)
   description   String?
   applicability Json?
+  // UI grouping, e.g. "Mesin", "CVT & transmisi", "Rem".
+  groupName     String? @db.VarChar(50)
   isActive      Boolean @default(true)
 
   motorcycleComponents MotorcycleComponent[]
@@ -130,12 +135,27 @@ model MaintenanceRule {
   productionYearFrom Int?
   productionYearTo   Int?
   variant            String?  @db.VarChar(100)
+  // Lower bound of the sourced interval (= "jatuh tempo"); *Max is the upper bound (= "terlewat").
   intervalKm         Int?
+  intervalKmMax      Int?
   intervalDays       Int?
   intervalMonths     Int?
+  intervalMonthsMax  Int?
   reminderThreshold  Int?
+  // Category-scoped rules (vehicleCategory set): brand/model/years may be empty = whole category,
+  // limited to the models listed in MaintenanceSourceModel for the same source.
+  vehicleCategory    String?  @db.VarChar(30)
+  coolingType        String?  @db.VarChar(20)
+  // inspect | clean | adjust | replace | service
+  task               String?  @db.VarChar(20)
+  // recurring | once | symptom | conditional
+  scheduleKind       String   @default("recurring") @db.VarChar(20)
+  atKm               Int?
+  signsText          String?  @db.Text
   // null = standard schedule; otherwise the usage profile a sourced severe-use rule covers.
   usageCondition     String?  @db.VarChar(30)
+  // Motor facts the rule needs, e.g. {"fuelSystem":"fi"}, {"frontBrakeType":"disc"}, {"anyBrakeType":"disc"}.
+  requires           Json?
   sourceReference    String?  @db.VarChar(1000)
   sourceVersion      String?  @db.VarChar(100)
   sourceNote         String   @db.Text
@@ -149,6 +169,26 @@ model MaintenanceRule {
 
   @@index([componentId, isActive])
   @@index([brand, model, productionYearFrom, productionYearTo])
+  @@index([vehicleCategory, isActive])
+}
+
+/// Models a category-level data source covers, with facts the source states (cooling, cc).
+model MaintenanceSourceModel {
+  id              String   @id @default(uuid()) @db.Uuid
+  sourceReference String   @db.VarChar(1000)
+  sourceVersion   String   @db.VarChar(100)
+  vehicleCategory String   @db.VarChar(30)
+  brand           String   @db.VarChar(100)
+  model           String   @db.VarChar(100)
+  sourceName      String?  @db.VarChar(150)
+  engineCc        Int?
+  coolingType     String?  @db.VarChar(20)
+  fuelSystem      String?  @db.VarChar(20)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@unique([sourceVersion, vehicleCategory, brand, model], map: "MaintenanceSourceModel_version_category_model_key")
+  @@index([brand, model, isActive])
 }
 
 model MaintenanceRecord {
@@ -176,6 +216,8 @@ model MaintenanceItem {
   componentId         String? @db.Uuid
   itemName            String  @db.VarChar(150)
   action              String  @db.VarChar(100)
+  // inspect | clean | adjust | replace | service; null for records made before tasks existed.
+  task                String? @db.VarChar(20)
   notes               String?
 
   maintenanceRecord MaintenanceRecord @relation(fields: [maintenanceRecordId], references: [id], onDelete: Cascade)
@@ -224,6 +266,8 @@ model MaintenanceSchedule {
   lastRecordId String?   @db.Uuid
   dueOdometer  Int?
   dueDate      DateTime?
+  overdueOdometer Int?
+  overdueDate     DateTime?
   status       String    @db.VarChar(30)
   calculatedAt DateTime  @default(now())
 
@@ -377,4 +421,15 @@ model ServiceProofPhoto {
   maintenanceRecord MaintenanceRecord @relation(fields: [maintenanceRecordId], references: [id], onDelete: Cascade)
 
   @@index([maintenanceRecordId, createdAt])
+}
+
+/// Profile photo, kept out of the User row so user queries never carry image bytes.
+model UserAvatar {
+  userId    String   @id @db.Uuid
+  mimeType  String   @db.VarChar(30)
+  sizeBytes Int
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

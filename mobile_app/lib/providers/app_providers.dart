@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api_client.dart';
@@ -56,6 +58,13 @@ class AuthController extends AsyncNotifier<UserProfile?> {
     }
   }
 }
+
+/// Signed-in user's profile photo; refetched when the signed-in user changes.
+final avatarProvider = FutureProvider<Uint8List?>((ref) async {
+  final user = ref.watch(authProvider).whenOrNull(data: (user) => user);
+  if (user == null) return null;
+  return ref.read(motorRepositoryProvider).avatarBytes();
+});
 
 final motorcyclesProvider = FutureProvider<List<Motorcycle>>(
   (ref) => ref.watch(motorRepositoryProvider).motorcycles(),

@@ -193,7 +193,7 @@ export class DiagnosticService {
     try {
       const overview: any = await this.schedules.listForMotorcycle(userId, session.motorcycleId);
       const percents = (overview.schedules ?? [])
-        .filter((schedule: any) => schedule.rule?.componentId === session.componentId && typeof schedule.conditionPercent === 'number')
+        .filter((schedule: any) => (schedule.componentId ?? schedule.rule?.componentId) === session.componentId && typeof schedule.conditionPercent === 'number')
         .map((schedule: any) => schedule.conditionPercent as number);
       servicePercent = percents.length ? Math.min(...percents) : null;
     } catch (error) {

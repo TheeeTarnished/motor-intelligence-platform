@@ -34,18 +34,21 @@ class UserProfile {
     required this.email,
     this.name,
     this.phone,
+    this.avatarUpdatedAt,
   });
 
   final String id;
   final String email;
   final String? name;
   final String? phone;
+  final DateTime? avatarUpdatedAt;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
     id: _string(_first(json, ['id', 'userId', 'user_id'])) ?? '',
     email: _string(json['email']) ?? '',
     name: _string(json['name']),
     phone: _string(json['phone']),
+    avatarUpdatedAt: _date(json['avatarUpdatedAt']),
   );
 }
 
@@ -61,6 +64,9 @@ class Motorcycle {
     this.odometerKm,
     this.driveType,
     this.coolingType,
+    this.fuelSystem,
+    this.frontBrakeType,
+    this.rearBrakeType,
     this.usageProfile = 'normal',
   });
 
@@ -73,6 +79,11 @@ class Motorcycle {
   final int? odometerKm;
   final String? driveType;
   final String? coolingType;
+  /// fi | carburetor
+  final String? fuelSystem;
+  /// disc | drum
+  final String? frontBrakeType;
+  final String? rearBrakeType;
   final String usageProfile;
 
   String get title => '$brand $model';
@@ -102,6 +113,9 @@ class Motorcycle {
       coolingType: _string(
         _first(json, ['coolingType', 'cooling_type']) ?? specs['coolingType'],
       ),
+      fuelSystem: _string(json['fuelSystem']),
+      frontBrakeType: _string(json['frontBrakeType']),
+      rearBrakeType: _string(json['rearBrakeType']),
       usageProfile: _string(json['usageProfile']) ?? 'normal',
     );
   }
@@ -118,10 +132,13 @@ class MaintenanceRecord {
     this.description,
     this.cost,
     this.photoCount = 0,
+    this.items = const [],
   });
 
   final String id;
   final String type;
+  /// (componentId, task, itemName) per item, for per-component history.
+  final List<({String? componentId, String? task, String name})> items;
   final String? componentName;
   final DateTime? date;
   final int? odometerKm;
@@ -166,6 +183,13 @@ class MaintenanceRecord {
       // Prisma serialises Decimal columns as strings, e.g. "85000".
       cost: _num(_first(json, ['cost', 'costAmount'])),
       photoCount: _int(_map(json['_count'])['photos']) ?? 0,
+      items: _maps(json['items'])
+          .map((item) => (
+                componentId: _string(item['componentId']),
+                task: _string(item['task']),
+                name: _string(item['itemName']) ?? '',
+              ))
+          .toList(),
     );
   }
 }
@@ -192,6 +216,20 @@ class MaintenanceSchedule {
     this.usageProfileApplied = false,
     this.lastServiceAt,
     this.lastServiceOdometer,
+    this.task,
+    this.taskLabel,
+    this.componentGroup,
+    this.componentDescription,
+    this.overdueOdometer,
+    this.overdueDate,
+    this.intervalKmMin,
+    this.intervalKmMax,
+    this.intervalMonthsMin,
+    this.intervalMonthsMax,
+    this.atKm,
+    this.signs,
+    this.heavyUseApplied = false,
+    this.missingFacts = const [],
   });
 
   final String id;
@@ -213,6 +251,25 @@ class MaintenanceSchedule {
   final bool usageProfileApplied;
   final DateTime? lastServiceAt;
   final int? lastServiceOdometer;
+  /// inspect | clean | adjust | replace | service (category rules); null for older per-model rules.
+  final String? task;
+  final String? taskLabel;
+  final String? componentGroup;
+  final String? componentDescription;
+  final int? overdueOdometer;
+  final DateTime? overdueDate;
+  final int? intervalKmMin;
+  final int? intervalKmMax;
+  final int? intervalMonthsMin;
+  final int? intervalMonthsMax;
+  final int? atKm;
+  final String? signs;
+  final bool heavyUseApplied;
+  /// Motor facts the user still has to fill in before this task can be scheduled (e.g. "jenis rem depan").
+  final List<String> missingFacts;
+
+  /// e.g. "Ganti oli mesin"; falls back to the component name for older rules.
+  String get taskTitle => taskLabel == null ? title : '$taskLabel ${title[0].toLowerCase()}${title.substring(1)}';
 
   bool get isReliable =>
       sourceReference?.trim().isNotEmpty == true && computed != false;
@@ -250,8 +307,8 @@ class MaintenanceSchedule {
           : _string(source),
       computed: json['computed'] is bool ? json['computed'] as bool : null,
       ruleId: _string(json['ruleId'] ?? rule['id']),
-      componentId: _string(rule['componentId'] ?? ruleComponent['id']),
-      componentCode: _string(ruleComponent['code']),
+      componentId: _string(json['componentId'] ?? rule['componentId'] ?? ruleComponent['id'] ?? component['id']),
+      componentCode: _string(component['code'] ?? ruleComponent['code']),
       sourceVersion: source is Map ? _string(_map(source)['version']) : null,
       sourceNote: source is Map ? _string(_map(source)['note']) : null,
       conditionPercent: _int(json['conditionPercent']),
@@ -259,8 +316,24 @@ class MaintenanceSchedule {
       remainingDays: _int(json['remainingDays']),
       usageCondition: _string(json['usageCondition']),
       usageProfileApplied: json['usageProfileApplied'] == true,
-      lastServiceAt: _date(_map(json['lastRecord'])['performedAt']),
-      lastServiceOdometer: _int(_map(json['lastRecord'])['odometerValue']),
+      lastServiceAt: _date(_map(json['lastService'] ?? json['lastRecord'])['performedAt']),
+      lastServiceOdometer: _int(_map(json['lastService'] ?? json['lastRecord'])['odometerValue']),
+      task: _string(json['task']),
+      taskLabel: _string(json['taskLabel']),
+      componentGroup: _string(component['group']),
+      componentDescription: _string(component['description']),
+      overdueOdometer: _int(json['overdueOdometer']),
+      overdueDate: _date(json['overdueDate']),
+      intervalKmMin: _int(_map(json['interval'])['kmMin']),
+      intervalKmMax: _int(_map(json['interval'])['kmMax']),
+      intervalMonthsMin: _int(_map(json['interval'])['monthsMin']),
+      intervalMonthsMax: _int(_map(json['interval'])['monthsMax']),
+      atKm: _int(_map(json['interval'])['atKm']),
+      signs: _string(json['signs']),
+      heavyUseApplied: json['heavyUseApplied'] == true,
+      missingFacts: (json['missingFacts'] is List ? json['missingFacts'] as List : const [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }
@@ -778,12 +851,33 @@ class ScheduleOverview {
     required this.schedules,
     this.message,
     this.usageProfile = 'normal',
+    this.category,
+    this.coverage,
+    this.coolingType,
+    this.sourceReference,
+    this.sourceVersion,
+    this.heavyUseApplied = false,
+    this.symptomChecks = const [],
+    this.notes = const [],
   });
 
   final bool reliable;
   final List<MaintenanceSchedule> schedules;
   final String? message;
   final String usageProfile;
+  final String? category;
+  /// covered | model_not_covered | category_without_data | category_unknown (null for older per-model rules).
+  final String? coverage;
+  final String? coolingType;
+  final String? sourceReference;
+  final String? sourceVersion;
+  final bool heavyUseApplied;
+  /// Items the source says to check only when symptoms appear (no schedule).
+  final List<MaintenanceSchedule> symptomChecks;
+  /// Type-dependent tasks shown as notes without a schedule.
+  final List<MaintenanceSchedule> notes;
+
+  int count(String status) => schedules.where((s) => s.status == status).length;
 
   factory ScheduleOverview.fromJson(Object? raw) {
     if (raw is List) {
@@ -798,6 +892,14 @@ class ScheduleOverview {
       message: _string(json['message']),
       usageProfile: _string(json['usageProfile']) ?? 'normal',
       schedules: _maps(json['schedules']).map(MaintenanceSchedule.fromJson).toList(),
+      category: _string(json['category']),
+      coverage: _string(json['coverage']),
+      coolingType: _string(json['coolingType']),
+      sourceReference: _string(_map(json['source'])['reference']),
+      sourceVersion: _string(_map(json['source'])['version']),
+      heavyUseApplied: json['heavyUseApplied'] == true,
+      symptomChecks: _maps(json['symptomChecks']).map(MaintenanceSchedule.fromJson).toList(),
+      notes: _maps(json['notes']).map(MaintenanceSchedule.fromJson).toList(),
     );
   }
 }

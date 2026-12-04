@@ -1,5 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import {
+  CATEGORY_LABELS, TASK_LABELS, Task, compareSchedules, evaluateRecurring, itemTask, taskCovers,
+  checkRequirements, FACT_LABELS,
+} from './category-schedule';
 
 export interface MotorcycleProfile {
   brand: string;
@@ -145,8 +149,11 @@ export class ScheduleService {
   async listForMotorcycle(ownerId: string, motorcycleId: string) {
     const motorcycle = await this.prisma.db.motorcycle.findFirst({ where: { id: motorcycleId, ownerId } });
     if (!motorcycle) throw new NotFoundException({ code: 'MOTORCYCLE_NOT_FOUND', message: 'Motorcycle not found' });
+    // Category-scoped data (e.g. the matic source) takes precedence; per-model legacy rules keep working otherwise.
+    const categoryResult = await this.categorySchedules(ownerId, motorcycle);
+    if (categoryResult) return categoryResult;
     const rules = await this.prisma.db.maintenanceRule.findMany({
-      where: { isActive: true, sourceReference: { not: null }, sourceVersion: { not: null } },
+      where: { isActive: true, vehicleCategory: null, sourceReference: { not: null }, sourceVersion: { not: null } },
       include: { component: true },
     });
     const applicable = matchingSourcedProfileRules(rules, motorcycle)
@@ -210,32 +217,173 @@ export class ScheduleService {
       usageProfileApplied: !!schedule.rule.componentId && usageProfileAppliedComponentIds.has(schedule.rule.componentId),
     }));
 
-    const notifySchedules = result.filter((schedule) => schedule.dueStatus === 'due' || schedule.dueStatus === 'overdue');
-    for (const schedule of notifySchedules) {
-      const status = schedule.dueStatus;
-      const title = status === 'overdue' ? 'Perawatan motor telah melewati jadwal' : 'Perawatan motor jatuh tempo';
-      const body = `${schedule.rule.component?.name || 'Perawatan'} ${status === 'overdue' ? 'telah melewati jadwal' : 'sudah jatuh tempo'} untuk ${motorcycle.brand} ${motorcycle.model}.`;
-
-      await this.prisma.db.$transaction(async (tx: any) => {
-        const existing = await tx.notification.findFirst({
-          where: { userId: ownerId, motorcycleId, scheduleRuleId: schedule.ruleId },
-          orderBy: { createdAt: 'desc' },
-        });
-        // Same alert already sent for this service cycle; a new service record starts a new cycle.
-        const cycleStart = schedule.lastRecord?.createdAt ?? new Date(0);
-        if (existing?.title === title && existing.createdAt >= cycleStart) return;
-        await tx.notification.create({ data: {
-          userId: ownerId,
-          motorcycleId,
-          scheduleRuleId: schedule.ruleId,
-          title,
-          body,
-          status: 'unread',
-        } });
+    for (const schedule of result) {
+      await this.notify(ownerId, motorcycle, {
+        ruleId: schedule.ruleId,
+        status: schedule.dueStatus,
+        label: schedule.rule.component?.name || 'Perawatan',
+        cycleStart: schedule.lastRecord?.createdAt ?? null,
       });
     }
 
     return { reliable: true, usageProfile: motorcycle.usageProfile, message: null, schedules: result };
+  }
+
+  /** In-app reminder for due/overdue items; one per status per service cycle (a new service record starts a new cycle). */
+  private async notify(ownerId: string, motorcycle: any, item: { ruleId: string; status: string; label: string; cycleStart: Date | null }) {
+    if (item.status !== 'due' && item.status !== 'overdue') return;
+    const overdue = item.status === 'overdue';
+    const title = overdue ? 'Perawatan motor telah melewati jadwal' : 'Perawatan motor jatuh tempo';
+    const body = `${item.label} ${overdue ? 'telah melewati jadwal' : 'sudah jatuh tempo'} untuk ${motorcycle.brand} ${motorcycle.model}.`;
+    await this.prisma.db.$transaction(async (tx: any) => {
+      const existing = await tx.notification.findFirst({
+        where: { userId: ownerId, motorcycleId: motorcycle.id, scheduleRuleId: item.ruleId },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing?.title === title && existing.createdAt >= (item.cycleStart ?? new Date(0))) return;
+      await tx.notification.create({ data: {
+        userId: ownerId, motorcycleId: motorcycle.id, scheduleRuleId: item.ruleId, title, body, status: 'unread',
+      } });
+    });
+  }
+
+  /**
+   * Category-scoped schedule. Returns null only when no category data exists at all and no legacy rule
+   * could apply either way; otherwise it answers for the motorcycle's category, never mixing categories.
+   */
+  private async categorySchedules(ownerId: string, motorcycle: any) {
+    const db = this.prisma.db;
+    const category: string | null = motorcycle.category ?? null;
+    const base = { category, usageProfile: motorcycle.usageProfile ?? 'normal', schedules: [], symptomChecks: [], notes: [] };
+    const anyCategoryData = await db.maintenanceRule.count({ where: { isActive: true, vehicleCategory: { not: null } } });
+    if (!anyCategoryData) return null;
+    if (!category) {
+      return { ...base, reliable: false, coverage: 'category_unknown', message: 'Kategori motor belum diisi. Ubah data motor dan pilih kategorinya agar jadwal servis dapat dihitung.' };
+    }
+    const categoryRules = await db.maintenanceRule.count({ where: { isActive: true, vehicleCategory: category } });
+    if (!categoryRules) {
+      const legacy = await db.maintenanceRule.count({ where: { isActive: true, vehicleCategory: null } });
+      if (legacy) return null;
+      return { ...base, reliable: false, coverage: 'category_without_data', message: `Data perawatan untuk ${CATEGORY_LABELS[category] ?? category} belum tersedia, jadi jadwal servis belum dapat dihitung.` };
+    }
+
+    const sourceModels = await db.maintenanceSourceModel.findMany({ where: { isActive: true, vehicleCategory: category } });
+    const sourceModel = sourceModels.find((m: any) => normalized(m.brand) === normalized(motorcycle.brand) && normalized(m.model) === normalized(motorcycle.model));
+    if (!sourceModel) {
+      return { ...base, reliable: false, coverage: 'model_not_covered', message: `${motorcycle.brand} ${motorcycle.model} belum tercakup data perawatan ${CATEGORY_LABELS[category] ?? category}, jadi jadwal servis belum dapat dihitung.` };
+    }
+
+    const coolingType: string | null = sourceModel.coolingType ?? motorcycle.coolingType ?? null;
+    const profile = normalized(motorcycle.usageProfile) || 'normal';
+    const heavyUse = profile !== 'normal';
+    const allRules = await db.maintenanceRule.findMany({
+      where: { isActive: true, vehicleCategory: category, sourceReference: sourceModel.sourceReference, sourceVersion: sourceModel.sourceVersion },
+      include: { component: true },
+    });
+    const matchesMotor = (rule: any) =>
+      (!rule.brand || normalized(rule.brand) === normalized(motorcycle.brand))
+      && (!rule.model || normalized(rule.model) === normalized(motorcycle.model))
+      && (!rule.coolingType || rule.coolingType === coolingType)
+      && (!rule.usageCondition || normalized(rule.usageCondition) === profile);
+    const facts = {
+      fuelSystem: motorcycle.fuelSystem ?? sourceModel.fuelSystem ?? null,
+      frontBrakeType: motorcycle.frontBrakeType ?? null,
+      rearBrakeType: motorcycle.rearBrakeType ?? null,
+    };
+    // Rules whose motor facts are unknown become notes ("isi jenis rem ..."), never a guessed schedule.
+    const missingFacts = new Map<string, string[]>();
+    const candidates = allRules.filter(matchesMotor).filter((rule: any) => {
+      const check = checkRequirements(rule.requires, facts);
+      if (check.status === 'unmet') return false;
+      if (check.status === 'unknown') missingFacts.set(rule.id, check.missing);
+      return true;
+    });
+    // Most specific wins per component+task: model-specific over category-wide, sourced severe-use over standard.
+    const specificity = (rule: any) => (rule.model ? 4 : 0) + (rule.brand ? 2 : 0) + (rule.usageCondition ? 1 : 0);
+    const best = new Map<string, any>();
+    for (const rule of candidates) {
+      const key = `${rule.componentId}|${rule.task}|${rule.scheduleKind}`;
+      const current = best.get(key);
+      if (!current || specificity(rule) > specificity(current)) best.set(key, rule);
+    }
+    const rules = [...best.values()];
+
+    const now = new Date();
+    const currentOdometer = motorcycle.currentOdometer ?? 0;
+    const records = await db.maintenanceRecord.findMany({
+      where: { motorcycleId: motorcycle.id },
+      select: { id: true, type: true, performedAt: true, odometerValue: true, createdAt: true, items: { select: { componentId: true, task: true } } },
+      orderBy: [{ performedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    const lastFor = (componentId: string, task: Task) => records.find((record: any) =>
+      record.items.some((item: any) => item.componentId === componentId && taskCovers(itemTask(item, record.type), task))) ?? null;
+
+    const view = (rule: any) => ({
+      ruleId: rule.id,
+      componentId: rule.componentId,
+      component: rule.component ? { id: rule.component.id, code: rule.component.code, name: rule.component.name, group: rule.component.groupName, description: rule.component.description } : null,
+      task: rule.task,
+      taskLabel: TASK_LABELS[rule.task as Task] ?? rule.task,
+      interval: { kmMin: rule.intervalKm, kmMax: rule.intervalKmMax, monthsMin: rule.intervalMonths, monthsMax: rule.intervalMonthsMax, atKm: rule.atKm },
+      signs: rule.signsText ?? null,
+      source: { reference: rule.sourceReference, version: rule.sourceVersion, note: rule.sourceNote },
+      missingFacts: (missingFacts.get(rule.id) ?? []).map((key) => FACT_LABELS[key] ?? key),
+    });
+    const known = (rule: any) => !missingFacts.has(rule.id);
+
+    const schedules: any[] = [];
+    for (const rule of rules.filter((r: any) => r.scheduleKind === 'recurring' && known(r))) {
+      const last = lastFor(rule.componentId, rule.task as Task);
+      const evaluation = evaluateRecurring(rule, last, currentOdometer, heavyUse, now);
+      const data = {
+        lastRecordId: last?.id ?? null,
+        dueOdometer: evaluation.dueOdometer,
+        dueDate: evaluation.dueDate,
+        overdueOdometer: evaluation.overdueOdometer,
+        overdueDate: evaluation.overdueDate,
+        status: evaluation.status,
+        calculatedAt: now,
+      };
+      await db.maintenanceSchedule.upsert({
+        where: { motorcycleId_ruleId: { motorcycleId: motorcycle.id, ruleId: rule.id } },
+        create: { motorcycleId: motorcycle.id, ruleId: rule.id, ...data },
+        update: data,
+      });
+      schedules.push({
+        ...view(rule),
+        ...evaluation,
+        dueStatus: evaluation.status,
+        heavyUseApplied: heavyUse,
+        lastService: last ? { recordId: last.id, performedAt: last.performedAt, odometerValue: last.odometerValue } : null,
+      });
+      await this.notify(ownerId, motorcycle, {
+        ruleId: rule.id, status: evaluation.status, label: `${TASK_LABELS[rule.task as Task] ?? ''} ${rule.component?.name?.toLowerCase() ?? 'perawatan'}`.trim(), cycleStart: last?.createdAt ?? null,
+      });
+    }
+    // One-time items (e.g. KPB 1) are shown only before their km point while not yet recorded.
+    for (const rule of rules.filter((r: any) => r.scheduleKind === 'once' && known(r))) {
+      if (lastFor(rule.componentId, rule.task as Task) || !rule.atKm || currentOdometer >= rule.atKm) continue;
+      schedules.push({
+        ...view(rule), status: 'upcoming', dueStatus: 'upcoming', dueOdometer: rule.atKm, dueDate: null,
+        overdueOdometer: null, overdueDate: null, remainingKm: rule.atKm - currentOdometer, remainingDays: null,
+        conditionPercent: null, heavyUseApplied: false, lastService: null,
+      });
+    }
+    schedules.sort(compareSchedules);
+
+    return {
+      ...base,
+      reliable: true,
+      coverage: 'covered',
+      message: null,
+      coolingType,
+      source: { reference: sourceModel.sourceReference, version: sourceModel.sourceVersion },
+      heavyUseApplied: heavyUse,
+      schedules,
+      symptomChecks: rules.filter((r: any) => r.scheduleKind === 'symptom').map(view),
+      notes: rules.filter((r: any) => r.scheduleKind === 'conditional' || (r.scheduleKind !== 'symptom' && !known(r))).map(view),
+      fuelSystem: facts.fuelSystem,
+    };
   }
 
   private unreliable(usageProfile?: string | null) {

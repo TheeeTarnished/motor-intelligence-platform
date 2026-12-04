@@ -93,7 +93,7 @@ class _DiagnosticInterviewScreenState
       final next = _initialQuestion(refreshed);
       if (_isCompleted(refreshed)) {
         setState(() => _finished = true);
-        context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+        context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
         return;
       }
       if (next != null) {
@@ -160,7 +160,7 @@ class _DiagnosticInterviewScreenState
       if (!mounted) return;
       if (_isCompleted(response)) {
         setState(() => _finished = true);
-        context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+        context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
         return;
       }
 
@@ -183,7 +183,7 @@ class _DiagnosticInterviewScreenState
         _session = refreshed;
         if (_isCompleted(refreshed)) {
           setState(() => _finished = true);
-          context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+          context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
           return;
         }
         final resumed = _initialQuestion(refreshed);
@@ -401,6 +401,7 @@ class _DiagnosticResultScreenState
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'Laporan pemeriksaan',
+    homeFallback: true,
     body: FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snapshot) {
@@ -530,7 +531,7 @@ class _DiagnosticResultScreenState
               ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: () => context.go('/diagnostics/history'),
+              onPressed: () => context.push('/diagnostics/history'),
               icon: const Icon(Icons.history),
               label: const Text('Buka riwayat diagnosis'),
             ),
@@ -680,6 +681,7 @@ class _DiagnosticHistoryScreenState
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'Riwayat diagnosis',
+    homeFallback: true,
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _future,
       builder: (context, snapshot) {

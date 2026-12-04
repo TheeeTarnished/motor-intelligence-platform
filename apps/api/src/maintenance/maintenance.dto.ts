@@ -1,8 +1,11 @@
-import { IsArray, IsDateString, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MAINTENANCE_TASKS } from '../importer/category-rules';
 import { Type } from 'class-transformer';
 
 export class MaintenanceItemDto {
-  @IsOptional() @IsString() componentId?: string;
+  @IsOptional() @IsUUID() componentId?: string;
+  /** inspect | clean | adjust | replace | service: which sourced task this item fulfils. */
+  @IsOptional() @IsIn(MAINTENANCE_TASKS) task?: string;
   @IsString() @MaxLength(150) itemName!: string;
   @IsString() @MaxLength(100) action!: string;
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
