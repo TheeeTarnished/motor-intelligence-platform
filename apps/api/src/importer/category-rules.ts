@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { SEVERE_USAGE_CONDITIONS } from '../common/usage-profiles';
 
@@ -5,6 +6,17 @@ export const VEHICLE_CATEGORIES = ['matic', 'manual_non_clutch', 'manual_clutch'
 export const MAINTENANCE_TASKS = ['inspect', 'clean', 'adjust', 'replace', 'service'] as const;
 export const SCHEDULE_KINDS = ['recurring', 'once', 'symptom', 'conditional'] as const;
 export const COOLING_TYPES = ['air', 'liquid'] as const;
+export const FUEL_SYSTEMS = ['fi', 'carburetor'] as const;
+const BRAKE_TYPE = z.enum(['disc', 'drum']);
+
+/** Motor facts a rule needs; unknown facts turn the rule into a note instead of a guessed schedule. */
+export const ruleRequiresSchema = z.object({
+  fuelSystem: z.enum(FUEL_SYSTEMS).optional(),
+  frontBrakeType: BRAKE_TYPE.optional(),
+  rearBrakeType: BRAKE_TYPE.optional(),
+  anyBrakeType: BRAKE_TYPE.optional(),
+}).strict().refine((r) => Object.keys(r).length > 0, { message: 'requires must name at least one fact' });
+export type RuleRequires = z.infer<typeof ruleRequiresSchema>;
 
 const positive = z.number().int().positive();
 
@@ -14,6 +26,7 @@ const ruleSchema = z.object({
   schedule: z.enum(SCHEDULE_KINDS),
   coolingType: z.enum(COOLING_TYPES).optional(),
   usageCondition: z.enum(SEVERE_USAGE_CONDITIONS as [string, ...string[]]).optional(),
+  requires: ruleRequiresSchema.optional(),
   // Optional narrowing below the category; empty = every covered model of the category.
   brand: z.string().trim().min(1).max(100).optional(),
   model: z.string().trim().min(1).max(100).optional(),
@@ -44,6 +57,7 @@ export const categoryRuleFileSchema = z.object({
     sourceName: z.string().trim().max(150).optional(),
     engineCc: positive.nullable().optional(),
     coolingType: z.enum(COOLING_TYPES).nullable().optional(),
+    fuelSystem: z.enum(FUEL_SYSTEMS).nullable().optional(),
   }).strict()).min(1),
   excludedModels: z.array(z.object({ brand: z.string(), model: z.string(), reason: z.string() }).strict()).optional(),
   components: z.array(z.object({
@@ -86,7 +100,7 @@ export async function importCategoryRules(prisma: any, file: CategoryRuleFile) {
           data: {
             description: existing.description ?? c.description,
             groupName: existing.groupName ?? c.group,
-            ...(c.coolingTypes && !existing.applicability ? { applicability: { coolingTypes: c.coolingTypes } } : {}),
+            ...widenedApplicability(existing.applicability, file.vehicleCategory, c.coolingTypes),
           },
         });
         componentIdByCode.set(c.code, existing.id);
@@ -105,7 +119,7 @@ export async function importCategoryRules(prisma: any, file: CategoryRuleFile) {
 
     for (const m of file.models) {
       const key = { sourceVersion: file.sourceVersion, vehicleCategory: file.vehicleCategory, brand: m.brand, model: m.model };
-      const data = { sourceReference: file.sourceReference, sourceName: m.sourceName ?? null, engineCc: m.engineCc ?? null, coolingType: m.coolingType ?? null, isActive: true };
+      const data = { sourceReference: file.sourceReference, sourceName: m.sourceName ?? null, engineCc: m.engineCc ?? null, coolingType: m.coolingType ?? null, fuelSystem: m.fuelSystem ?? null, isActive: true };
       await tx.maintenanceSourceModel.upsert({
         where: { sourceVersion_vehicleCategory_brand_model: key },
         create: { ...key, ...data },
@@ -134,13 +148,29 @@ export async function importCategoryRules(prisma: any, file: CategoryRuleFile) {
       };
       const existing = await tx.maintenanceRule.findFirst({ where: identity, select: { id: true } });
       if (existing) {
-        await tx.maintenanceRule.update({ where: { id: existing.id }, data: { sourceNote: r.sourceNote, signsText: r.signs ?? null, isActive: true } });
+        await tx.maintenanceRule.update({ where: { id: existing.id }, data: { sourceNote: r.sourceNote, signsText: r.signs ?? null, requires: r.requires ?? Prisma.DbNull, isActive: true } });
         rulesUpdated += 1;
       } else {
-        await tx.maintenanceRule.create({ data: { ...identity, sourceNote: r.sourceNote, signsText: r.signs ?? null, isActive: true } });
+        await tx.maintenanceRule.create({ data: { ...identity, sourceNote: r.sourceNote, signsText: r.signs ?? null, requires: r.requires ?? Prisma.DbNull, isActive: true } });
         rulesCreated += 1;
       }
     }
     return { componentsCreated, models: file.models.length, rulesCreated, rulesUpdated };
   });
+}
+
+/**
+ * A part already limited to some categories (e.g. created by the matic import) becomes visible to this
+ * category too. Parts with no category limit stay unlimited; cooling limits are only added, never removed.
+ */
+export function widenedApplicability(current: unknown, category: string, coolingTypes?: readonly string[]) {
+  const existing = current && typeof current === 'object' && !Array.isArray(current) ? { ...(current as Record<string, unknown>) } : null;
+  if (!existing) return coolingTypes ? { applicability: { coolingTypes: [...coolingTypes] } } : {};
+  let changed = false;
+  const categories = existing.categories;
+  if (Array.isArray(categories) && categories.length && !categories.includes(category)) {
+    existing.categories = [...categories, category];
+    changed = true;
+  }
+  return changed ? { applicability: existing } : {};
 }

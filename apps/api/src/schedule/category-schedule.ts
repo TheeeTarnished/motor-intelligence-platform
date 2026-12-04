@@ -130,3 +130,45 @@ export const CATEGORY_LABELS: Record<string, string> = {
   manual_non_clutch: 'motor gigi biasa (tanpa kopling tangan)',
   manual_clutch: 'motor kopling',
 };
+
+/** Motor facts a rule may require (MaintenanceRule.requires). */
+export interface MotorFacts {
+  fuelSystem?: string | null;
+  frontBrakeType?: string | null;
+  rearBrakeType?: string | null;
+}
+
+export const FACT_LABELS: Record<string, string> = {
+  fuelSystem: 'sistem bahan bakar (injeksi/karburator)',
+  frontBrakeType: 'jenis rem depan',
+  rearBrakeType: 'jenis rem belakang',
+  anyBrakeType: 'jenis rem depan dan belakang',
+};
+
+/**
+ * 'met' / 'unmet' when the motor's facts answer every requirement; 'unknown' (with the missing facts)
+ * when the user has not told us yet. Unknown never becomes a schedule: it is shown as a note instead.
+ */
+export function checkRequirements(requires: unknown, facts: MotorFacts): { status: 'met' | 'unmet' | 'unknown'; missing: string[] } {
+  if (!requires || typeof requires !== 'object') return { status: 'met', missing: [] };
+  const req = requires as Record<string, string>;
+  const value = (v?: string | null) => (v ?? '').trim().toLowerCase() || null;
+  const missing: string[] = [];
+  let unmet = false;
+  for (const key of ['fuelSystem', 'frontBrakeType', 'rearBrakeType'] as const) {
+    if (!req[key]) continue;
+    const actual = value(facts[key]);
+    if (!actual) missing.push(key);
+    else if (actual !== req[key]) unmet = true;
+  }
+  if (req.anyBrakeType) {
+    const front = value(facts.frontBrakeType);
+    const rear = value(facts.rearBrakeType);
+    if (front !== req.anyBrakeType && rear !== req.anyBrakeType) {
+      if (!front || !rear) missing.push('anyBrakeType');
+      else unmet = true;
+    }
+  }
+  if (unmet) return { status: 'unmet', missing: [] };
+  return missing.length ? { status: 'unknown', missing } : { status: 'met', missing: [] };
+}

@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import {
   CATEGORY_LABELS, TASK_LABELS, Task, compareSchedules, evaluateRecurring, itemTask, taskCovers,
+  checkRequirements, FACT_LABELS,
 } from './category-schedule';
 
 export interface MotorcycleProfile {
@@ -284,7 +285,19 @@ export class ScheduleService {
       && (!rule.model || normalized(rule.model) === normalized(motorcycle.model))
       && (!rule.coolingType || rule.coolingType === coolingType)
       && (!rule.usageCondition || normalized(rule.usageCondition) === profile);
-    const candidates = allRules.filter(matchesMotor);
+    const facts = {
+      fuelSystem: motorcycle.fuelSystem ?? sourceModel.fuelSystem ?? null,
+      frontBrakeType: motorcycle.frontBrakeType ?? null,
+      rearBrakeType: motorcycle.rearBrakeType ?? null,
+    };
+    // Rules whose motor facts are unknown become notes ("isi jenis rem ..."), never a guessed schedule.
+    const missingFacts = new Map<string, string[]>();
+    const candidates = allRules.filter(matchesMotor).filter((rule: any) => {
+      const check = checkRequirements(rule.requires, facts);
+      if (check.status === 'unmet') return false;
+      if (check.status === 'unknown') missingFacts.set(rule.id, check.missing);
+      return true;
+    });
     // Most specific wins per component+task: model-specific over category-wide, sourced severe-use over standard.
     const specificity = (rule: any) => (rule.model ? 4 : 0) + (rule.brand ? 2 : 0) + (rule.usageCondition ? 1 : 0);
     const best = new Map<string, any>();
@@ -314,10 +327,12 @@ export class ScheduleService {
       interval: { kmMin: rule.intervalKm, kmMax: rule.intervalKmMax, monthsMin: rule.intervalMonths, monthsMax: rule.intervalMonthsMax, atKm: rule.atKm },
       signs: rule.signsText ?? null,
       source: { reference: rule.sourceReference, version: rule.sourceVersion, note: rule.sourceNote },
+      missingFacts: (missingFacts.get(rule.id) ?? []).map((key) => FACT_LABELS[key] ?? key),
     });
+    const known = (rule: any) => !missingFacts.has(rule.id);
 
     const schedules: any[] = [];
-    for (const rule of rules.filter((r: any) => r.scheduleKind === 'recurring')) {
+    for (const rule of rules.filter((r: any) => r.scheduleKind === 'recurring' && known(r))) {
       const last = lastFor(rule.componentId, rule.task as Task);
       const evaluation = evaluateRecurring(rule, last, currentOdometer, heavyUse, now);
       const data = {
@@ -346,7 +361,7 @@ export class ScheduleService {
       });
     }
     // One-time items (e.g. KPB 1) are shown only before their km point while not yet recorded.
-    for (const rule of rules.filter((r: any) => r.scheduleKind === 'once')) {
+    for (const rule of rules.filter((r: any) => r.scheduleKind === 'once' && known(r))) {
       if (lastFor(rule.componentId, rule.task as Task) || !rule.atKm || currentOdometer >= rule.atKm) continue;
       schedules.push({
         ...view(rule), status: 'upcoming', dueStatus: 'upcoming', dueOdometer: rule.atKm, dueDate: null,
@@ -366,7 +381,8 @@ export class ScheduleService {
       heavyUseApplied: heavyUse,
       schedules,
       symptomChecks: rules.filter((r: any) => r.scheduleKind === 'symptom').map(view),
-      notes: rules.filter((r: any) => r.scheduleKind === 'conditional').map(view),
+      notes: rules.filter((r: any) => r.scheduleKind === 'conditional' || (r.scheduleKind !== 'symptom' && !known(r))).map(view),
+      fuelSystem: facts.fuelSystem,
     };
   }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { categoryRuleFileSchema } from '../importer/category-rules';
-import { compareSchedules, evaluateRecurring, itemTask, taskCovers } from './category-schedule';
+import { categoryRuleFileSchema, widenedApplicability } from '../importer/category-rules';
+import { checkRequirements, compareSchedules, evaluateRecurring, itemTask, taskCovers } from './category-schedule';
 import { ScheduleService } from './schedule.service';
 
 const oil = { intervalKm: 2000, intervalKmMax: 4000, intervalMonths: 2, intervalMonthsMax: 3 };
@@ -138,5 +138,77 @@ describe('category schedules never mix categories', () => {
 
     const air: any = await new ScheduleService(prisma(motor({}), { any: 3, matic: 3 }, [{ ...source, coolingType: 'air' }], rules, records) as any).listForMotorcycle('u', 'm1');
     expect(air.schedules.some((s: any) => s.ruleId === 'coolant')).toBe(false);
+  });
+});
+
+describe('bebek and kopling data files', () => {
+  const load = (name: string) => categoryRuleFileSchema.parse(JSON.parse(readFileSync(join(__dirname, `../../../../docs/data/${name}`), 'utf8')));
+  const bebek = load('bebek-maintenance-v1.json');
+  const kopling = load('kopling-maintenance-v1.json');
+
+  it('are valid, own their category, and keep source values', () => {
+    expect(bebek.vehicleCategory).toBe('manual_non_clutch');
+    expect(kopling.vehicleCategory).toBe('manual_clutch');
+    expect(bebek.rules.find((r) => r.componentCode === 'engine-oil')).toMatchObject({ intervalKmMin: 2000, intervalKmMax: 4000 });
+    expect(bebek.rules.find((r) => r.componentCode === 'engine-oil')!.intervalMonthsMin).toBeUndefined();
+    expect(kopling.rules.find((r) => r.componentCode === 'clutch' && r.task === 'replace')).toMatchObject({ intervalKmMin: 20000, intervalKmMax: 40000 });
+    expect(bebek.rules.some((r) => r.componentCode === 'cooling-system')).toBe(false);
+    expect(kopling.rules.filter((r) => r.componentCode === 'cooling-system').every((r) => r.coolingType === 'liquid')).toBe(true);
+    for (const f of [bebek, kopling]) expect(f.rules.some((r) => ['cvt', 'v-belt', 'final-drive-oil'].includes(r.componentCode))).toBe(false);
+  });
+
+  it('do not list the same model twice or 2-stroke models', () => {
+    const models = [...bebek.models, ...kopling.models].map((m) => `${m.brand}|${m.model}`);
+    expect(new Set(models).size).toBe(models.length);
+    expect(models).not.toContain('Kawasaki|Ninja 150 RR');
+    expect(models).not.toContain('Yamaha|RX-King');
+  });
+});
+
+describe('rule requirements (decisions H and I)', () => {
+  it('met, unmet, or unknown from the motor facts', () => {
+    expect(checkRequirements(null, {})).toEqual({ status: 'met', missing: [] });
+    expect(checkRequirements({ fuelSystem: 'fi' }, { fuelSystem: 'fi' }).status).toBe('met');
+    expect(checkRequirements({ fuelSystem: 'fi' }, { fuelSystem: 'carburetor' }).status).toBe('unmet');
+    expect(checkRequirements({ fuelSystem: 'fi' }, {})).toEqual({ status: 'unknown', missing: ['fuelSystem'] });
+    expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'disc' }).status).toBe('met');
+    expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'drum', rearBrakeType: 'drum' }).status).toBe('unmet');
+    expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'drum' }).status).toBe('unknown');
+  });
+
+  it('importer widens a category-limited part to the new category only', () => {
+    expect(widenedApplicability({ categories: ['matic'] }, 'manual_clutch')).toEqual({ applicability: { categories: ['matic', 'manual_clutch'] } });
+    expect(widenedApplicability({ categories: ['matic', 'manual_clutch'] }, 'manual_clutch')).toEqual({});
+    expect(widenedApplicability({ coolingTypes: ['liquid'] }, 'manual_clutch')).toEqual({});
+    expect(widenedApplicability(null, 'manual_clutch', ['liquid'])).toEqual({ applicability: { coolingTypes: ['liquid'] } });
+  });
+});
+
+describe('category schedule with unknown motor facts', () => {
+  const motor = { id: 'm1', brand: 'Honda', model: 'Supra X 125', category: 'manual_non_clutch', currentOdometer: 5000, usageProfile: 'normal', coolingType: 'air', fuelSystem: null, frontBrakeType: null, rearBrakeType: 'drum' };
+  const src = { sourceReference: 'Bebek', sourceVersion: 'v1', vehicleCategory: 'manual_non_clutch', brand: 'Honda', model: 'Supra X 125', coolingType: 'air', fuelSystem: 'fi' };
+  const mk = (id: string, code: string, requires: unknown) => ({
+    id, componentId: `c-${code}`, component: { id: `c-${code}`, code, name: code, groupName: 'g', description: null }, task: 'replace', scheduleKind: 'recurring',
+    vehicleCategory: 'manual_non_clutch', sourceReference: 'Bebek', sourceVersion: 'v1', sourceNote: 'n', brand: null, model: null, coolingType: null, usageCondition: null,
+    intervalKm: 8000, intervalKmMax: 10000, intervalMonths: null, intervalMonthsMax: null, atKm: null, signsText: null, requires,
+  });
+  const rules = [mk('tb', 'throttle-body', { fuelSystem: 'fi' }), mk('carb', 'carburetor', { fuelSystem: 'carburetor' }), mk('front', 'front-brake-pad', { frontBrakeType: 'disc' }), mk('rear', 'rear-brake-pad', { rearBrakeType: 'drum' })];
+  const p = {
+    db: {
+      motorcycle: { findFirst: jest.fn().mockResolvedValue(motor) },
+      maintenanceRule: { count: jest.fn().mockResolvedValue(4), findMany: jest.fn().mockResolvedValue(rules) },
+      maintenanceSourceModel: { findMany: jest.fn().mockResolvedValue([src]) },
+      maintenanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      maintenanceSchedule: { upsert: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn().mockResolvedValue(undefined),
+    },
+  };
+
+  it('uses the sourced fuel system, skips unmet rules, and turns unknown brake facts into notes', async () => {
+    const result: any = await new ScheduleService(p as any).listForMotorcycle('u', 'm1');
+    expect(result.fuelSystem).toBe('fi');
+    expect(result.schedules.map((s: any) => s.ruleId).sort()).toEqual(['rear', 'tb']);
+    expect(result.notes.map((n: any) => n.ruleId)).toEqual(['front']);
+    expect(result.notes[0].missingFacts).toEqual(['jenis rem depan']);
   });
 });

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../data/motor_catalog.dart';
 import '../data/motor_images.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
@@ -361,7 +362,7 @@ class _MotorSummaryCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Image.asset(motorImageFor(motor), height: 80, width: 110, fit: BoxFit.contain,
+                Image.asset(motorImageFor(motor), height: 120, width: 160, fit: BoxFit.contain,
                     errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 56, color: AppPalette.primary)),
               ],
             ),
@@ -688,6 +689,14 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
               Wrap(spacing: 8, runSpacing: 8, children: [
                 Chip(label: Text(_categoryLabels[motor.category] ?? 'Kategori belum diisi'), visualDensity: VisualDensity.compact),
                 if (cooling != null) Chip(label: Text(cooling), visualDensity: VisualDensity.compact),
+                if (_yearMismatch(motor) case final note?)
+                  ActionChip(
+                    avatar: const Icon(Icons.warning_amber_rounded, size: 18, color: AppPalette.warning),
+                    label: Text(note),
+                    onPressed: () => _open('$_path/edit'),
+                  ),
+                if (fuelSystemLabels[motor.fuelSystem] != null)
+                  Chip(label: Text(fuelSystemLabels[motor.fuelSystem]!), visualDensity: VisualDensity.compact),
                 ActionChip(
                   avatar: const Icon(Icons.speed, size: 18),
                   label: Text('${_km.format(motor.odometerKm ?? 0)} km · Perbarui'),
@@ -1263,4 +1272,12 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
       },
     ),
   );
+}
+
+/// "Tahun 2019 tidak sesuai" when the saved year is outside the years the model was sold.
+String? _yearMismatch(Motorcycle motor) {
+  final years = yearsFor(motor.brand, motor.model);
+  final year = motor.productionYear;
+  if (years == null || year == null || years.allows(year, DateTime.now().year)) return null;
+  return 'Tahun $year tidak sesuai (${years.describe()}) · Ubah';
 }

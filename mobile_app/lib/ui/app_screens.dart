@@ -45,6 +45,10 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
   String? _category;
   String? _model;
   String _usageProfile = 'normal';
+  String? _fuelSystem;
+  String? _frontBrake;
+  String? _rearBrake;
+  bool _fuelTouched = false;
   bool _busy = false;
   bool _loading = false;
 
@@ -64,6 +68,9 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
       _model = motor.model;
       _category = motor.category;
       _usageProfile = motor.usageProfile;
+      _fuelSystem = motor.fuelSystem;
+      _frontBrake = motor.frontBrakeType;
+      _rearBrake = motor.rearBrakeType;
       _year.text = motor.productionYear?.toString() ?? '';
       _variant.text = motor.variant ?? '';
       _odometer.text = motor.odometerKm?.toString() ?? '';
@@ -118,6 +125,10 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
       if (_variant.text.trim().isNotEmpty) 'variant': _variant.text.trim(),
       if (odometer != null) 'currentOdometer': odometer,
       'usageProfile': _usageProfile,
+      // Left out when untouched so the API fills it from the maintenance data for the chosen model.
+      if (_fuelTouched) 'fuelSystem': _fuelSystem,
+      if (creating ? _frontBrake != null : true) 'frontBrakeType': _frontBrake,
+      if (creating ? _rearBrake != null : true) 'rearBrakeType': _rearBrake,
     };
     try {
       final repo = ref.read(motorRepositoryProvider);
@@ -160,6 +171,48 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
       models.add(_model!);
     }
     return models;
+  }
+
+  /// Year picker limited to the years the chosen model was sold (modelYears). Models outside the
+  /// catalog (saved before it changed) keep the free year field.
+  Widget _yearField() {
+    final currentYear = DateTime.now().year;
+    final years = yearsFor(_brand, _model);
+    if (years == null) {
+      return TextFormField(
+        controller: _year,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'Tahun produksi'),
+        validator: _yearValidator,
+      );
+    }
+    final saved = int.tryParse(_year.text.trim());
+    final valid = saved != null && years.allows(saved, currentYear);
+    return DropdownButtonFormField<int>(
+      key: ValueKey('year-$_brand-$_model'),
+      value: valid ? saved : null,
+      isExpanded: true,
+      menuMaxHeight: 320,
+      // A saved year outside the model's years is flagged as soon as the form opens.
+      autovalidateMode: saved != null && !valid ? AutovalidateMode.always : AutovalidateMode.disabled,
+      decoration: InputDecoration(
+        labelText: 'Tahun produksi',
+        helperText: '$_brand $_model ${years.describe()}.',
+        helperMaxLines: 2,
+      ),
+      items: [
+        for (final y in years.years(currentYear))
+          DropdownMenuItem(value: y, child: Text('$y')),
+      ],
+      onChanged: (value) => setState(() => _year.text = value?.toString() ?? ''),
+      validator: (value) {
+        if (value != null) return null;
+        if (saved != null) {
+          return 'Tahun $saved tidak sesuai: $_brand $_model ${years.describe()}. Pilih tahun yang benar.';
+        }
+        return 'Wajib diisi';
+      },
+    );
   }
 
   @override
@@ -251,18 +304,19 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                         .toList(),
                     onChanged: _brand == null || _category == null
                         ? null
-                        : (value) => setState(() => _model = value),
+                        : (value) => setState(() {
+                            _model = value;
+                            if (!_fuelTouched) _fuelSystem = null;
+                            final years = yearsFor(_brand, value);
+                            final year = int.tryParse(_year.text.trim());
+                            if (years != null && year != null && !years.allows(year, DateTime.now().year)) {
+                              _year.clear();
+                            }
+                          }),
                     validator: _required,
                   ),
                   const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _year,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Tahun produksi',
-                    ),
-                    validator: _yearValidator,
-                  ),
+                  _yearField(),
                   const SizedBox(height: 14),
                   TextFormField(
                     controller: _variant,
@@ -280,13 +334,48 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                     validator: _nonNegative,
                   ),
                   const SizedBox(height: 14),
+                  _optionalChoice(
+                    label: 'Sistem bahan bakar',
+                    value: _fuelSystem,
+                    options: fuelSystemLabels,
+                    helper: _fuelTouched || _fuelSystem != null
+                        ? null
+                        : 'Terisi otomatis bila data servis menyebutnya.',
+                    onChanged: (value) => setState(() {
+                      _fuelSystem = value;
+                      _fuelTouched = true;
+                    }),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _optionalChoice(
+                          label: 'Rem depan',
+                          value: _frontBrake,
+                          options: brakeTypeLabels,
+                          onChanged: (value) => setState(() => _frontBrake = value),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _optionalChoice(
+                          label: 'Rem belakang',
+                          value: _rearBrake,
+                          options: brakeTypeLabels,
+                          onChanged: (value) => setState(() => _rearBrake = value),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
                     value: _usageProfile,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Profil pemakaian',
                       helperText:
-                          'Hanya mengubah jadwal bila manual punya aturan pemakaian berat yang sesuai.',
+                          'Pemakaian berat memakai batas bawah interval servis.',
                       helperMaxLines: 2,
                     ),
                     items: usageProfileLabels.entries
@@ -313,6 +402,25 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
     );
   }
 }
+
+/// Optional dropdown with a "Belum tahu" choice (null): unknown facts are never guessed.
+Widget _optionalChoice({
+  required String label,
+  required String? value,
+  required Map<String, String> options,
+  required ValueChanged<String?> onChanged,
+  String? helper,
+}) => DropdownButtonFormField<String?>(
+  value: options.containsKey(value) ? value : null,
+  isExpanded: true,
+  decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
+  items: [
+    const DropdownMenuItem<String?>(value: null, child: Text('Belum tahu')),
+    for (final entry in options.entries)
+      DropdownMenuItem<String?>(value: entry.key, child: Text(entry.value)),
+  ],
+  onChanged: onChanged,
+);
 
 String? _required(String? value) =>
     value == null || value.trim().isEmpty ? 'Wajib diisi' : null;

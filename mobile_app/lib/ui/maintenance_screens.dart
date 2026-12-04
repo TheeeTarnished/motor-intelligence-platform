@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../data/component_health.dart' show DiagnosisSummary, componentApplies;
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
+import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
 import 'motor_dashboard.dart' show AppBottomNav, AppPalette;
 
 final _km = NumberFormat.decimalPattern('id_ID');
@@ -295,13 +297,36 @@ class _ServiceScheduleScreenState extends _ReloadingState<ServiceScheduleScreen,
                   ]),
                 ),
               ],
-              if (overview.notes.isNotEmpty) ...[
+              if (overview.notes.any((s) => s.missingFacts.isNotEmpty)) ...[
+                _heading('Lengkapi data motor', subtitle: 'Tugas ini baru bisa dijadwalkan setelah data motor diisi.'),
+                _Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final s in overview.notes.where((s) => s.missingFacts.isNotEmpty))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('• ${s.taskTitle} (${intervalText(s).toLowerCase()}): isi ${s.missingFacts.join(' dan ')}.', style: const TextStyle(fontSize: 13)),
+                        ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: const Text('Ubah data motor'),
+                          onPressed: () => open('$motorPath/edit'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (overview.notes.any((s) => s.missingFacts.isEmpty)) ...[
                 _heading('Sesuai tipe komponen motor Anda', subtitle: 'Tidak dijadwalkan karena tergantung tipe komponen.'),
                 _Card(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final s in overview.notes)
+                      for (final s in overview.notes.where((s) => s.missingFacts.isEmpty))
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text('• ${s.taskTitle} (${intervalText(s).toLowerCase()}): ${s.sourceNote ?? ''}', style: const TextStyle(fontSize: 13)),
@@ -342,7 +367,7 @@ class ComponentSummary {
         null, (latest, d) => latest == null || d.isAfter(latest) ? d : latest);
 }
 
-const groupOrder = ['Mesin', 'CVT & transmisi', 'Rem', 'Kelistrikan', 'Roda & suspensi', 'Pendingin', 'Servis berkala'];
+const groupOrder = ['Mesin', 'CVT & transmisi', 'Kopling & transmisi', 'Penggerak roda', 'Rem', 'Kelistrikan', 'Roda & suspensi', 'Pendingin', 'Servis berkala'];
 
 List<ComponentSummary> summarizeComponents(ScheduleOverview overview) {
   final byId = <String, ComponentSummary>{};
@@ -368,8 +393,18 @@ class ComponentsScreen extends ConsumerStatefulWidget {
 }
 
 class _ComponentsScreenState extends _ReloadingState<ComponentsScreen, (Motorcycle, ScheduleOverview)> {
+  List<DiagnosticCatalogComponent> _catalog = const [];
+
   @override
-  Future<(Motorcycle, ScheduleOverview)> load() => loadMotorSchedule(ref, widget.id);
+  Future<(Motorcycle, ScheduleOverview)> load() async {
+    final result = await loadMotorSchedule(ref, widget.id);
+    if (!result.$2.reliable) {
+      // Without schedule data the parts list still shows (with no status), so details and AI stay reachable.
+      final all = await ref.read(motorRepositoryProvider).diagnosticComponents().catchError((_) => <DiagnosticCatalogComponent>[]);
+      _catalog = all.where((c) => componentApplies(c, result.$1)).toList();
+    }
+    return result;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -381,7 +416,26 @@ class _ComponentsScreenState extends _ReloadingState<ComponentsScreen, (Motorcyc
         if (snapshot.connectionState != ConnectionState.done) return loadingView();
         if (snapshot.hasError) return errorView(snapshot.error!, reload);
         final (_, overview) = snapshot.data!;
-        if (!overview.reliable) return ListView(padding: const EdgeInsets.all(20), children: [ScheduleUnavailableCard(overview: overview)]);
+        if (!overview.reliable) {
+          return ListView(padding: const EdgeInsets.all(20), children: [
+            ScheduleUnavailableCard(overview: overview),
+            if (_catalog.isNotEmpty) ...[
+              _heading('Komponen'),
+              _Card(
+                padding: EdgeInsets.zero,
+                child: Column(children: [
+                  for (final c in _catalog)
+                    ListTile(
+                      title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Jadwal belum dapat dihitung', style: TextStyle(fontSize: 12, color: AppPalette.muted)),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => open('/motorcycles/${_enc(widget.id)}/components/${_enc(c.id)}'),
+                    ),
+                ]),
+              ),
+            ],
+          ]);
+        }
         final components = summarizeComponents(overview);
         final groups = <String, List<ComponentSummary>>{};
         for (final c in components) {
@@ -446,11 +500,46 @@ class MaintenanceDetailScreen extends ConsumerStatefulWidget {
 
 class _MaintenanceDetailScreenState
     extends _ReloadingState<MaintenanceDetailScreen, (Motorcycle, ScheduleOverview, List<MaintenanceRecord>)> {
+  bool _starting = false;
+  DiagnosisSummary? _diagnosis;
+  DiagnosticCatalogComponent? _catalog;
+
   @override
   Future<(Motorcycle, ScheduleOverview, List<MaintenanceRecord>)> load() async {
+    final repo = ref.read(motorRepositoryProvider);
     final (motor, overview) = await loadMotorSchedule(ref, widget.motorcycleId);
-    final records = await ref.read(motorRepositoryProvider).maintenanceRecords(widget.motorcycleId);
+    final records = await repo.maintenanceRecords(widget.motorcycleId);
+    // Latest real diagnosis for this part (AI Inspeksi card); optional, never blocks the page.
+    final catalog = await repo.diagnosticComponents().catchError((_) => <DiagnosticCatalogComponent>[]);
+    final history = await repo.diagnosticHistory().catchError((_) => <Map<String, dynamic>>[]);
+    _catalog = catalog.where((c) => c.id == widget.componentId).firstOrNull;
+    final summaries = history
+        .where((h) => '${h['motorcycleId']}' == widget.motorcycleId && '${h['componentId']}' == widget.componentId)
+        .map(DiagnosisSummary.fromHistoryEntry)
+        .whereType<DiagnosisSummary>()
+        .toList()
+      ..sort((a, b) => (b.completedAt ?? DateTime(0)).compareTo(a.completedAt ?? DateTime(0)));
+    _diagnosis = summaries.firstOrNull;
     return (motor, overview, records);
+  }
+
+  Future<void> _startInspection(Motorcycle motor, DiagnosticCatalogComponent catalog) async {
+    final component = DiagnosticComponent.forCatalog(catalog)?.bind(catalog);
+    if (component == null) {
+      showError(context, StateError('Belum ada daftar pertanyaan untuk komponen ini.'));
+      return;
+    }
+    setState(() => _starting = true);
+    try {
+      final session = await ref.read(motorRepositoryProvider).startDiagnostic(motor.id, catalog.id);
+      if (!mounted) return;
+      await context.push('/diagnostics/interview/${_enc(catalog.code)}', extra: DiagnosticRouteArgs(motor, component, session));
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
   }
 
   @override
@@ -463,13 +552,22 @@ class _MaintenanceDetailScreenState
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) return loadingView();
         if (snapshot.hasError) return errorView(snapshot.error!, reload);
-        final (_, overview, records) = snapshot.data!;
+        final (motor, overview, records) = snapshot.data!;
         final component = summarizeComponents(overview).where((c) => c.componentId == widget.componentId).firstOrNull;
         if (component == null) {
+          final catalog = _catalog;
           return ListView(padding: const EdgeInsets.all(20), children: [
+            if (catalog != null) ...[
+              Text(catalog.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
+              const SizedBox(height: 12),
+            ],
             overview.reliable
                 ? const _Card(child: Text('Komponen ini tidak termasuk perawatan untuk motor ini.'))
                 : ScheduleUnavailableCard(overview: overview),
+            if (catalog != null && diagnosableComponentCodes.contains(catalog.code)) ...[
+              const SizedBox(height: 12),
+              _AiInspectionCard(diagnosis: _diagnosis, starting: _starting, onStart: () => _startInspection(motor, catalog)),
+            ],
           ]);
         }
         final scheduled = component.tasks.where((t) => t.status != null || t.atKm != null).toList()
@@ -562,13 +660,9 @@ class _MaintenanceDetailScreenState
                       ),
                   ]),
                 ),
-              if (code != null && diagnosableComponentCodes.contains(code)) ...[
+              if (code != null && diagnosableComponentCodes.contains(code) && _catalog != null) ...[
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => open('/diagnostics'),
-                  icon: const Icon(Icons.health_and_safety_outlined),
-                  label: const Text('Pemeriksaan awal gejala (AI)'),
-                ),
+                _AiInspectionCard(diagnosis: _diagnosis, starting: _starting, onStart: () => _startInspection(motor, _catalog!)),
               ],
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -771,3 +865,95 @@ class _RecordServiceScreenState extends _ReloadingState<RecordServiceScreen, (Mo
     ),
   );
 }
+
+String _updatedText(DateTime? at) {
+  if (at == null) return 'Belum ada pemeriksaan';
+  final local = at.toLocal();
+  final now = DateTime.now();
+  final sameDay = local.year == now.year && local.month == now.month && local.day == now.day;
+  return sameDay ? 'Hari ini, ${DateFormat('HH:mm').format(local)}' : _day.format(local);
+}
+
+/// "AI Inspeksi" card from the reference design, filled only with a real saved diagnosis.
+class _AiInspectionCard extends StatelessWidget {
+  const _AiInspectionCard({required this.diagnosis, required this.starting, required this.onStart});
+  final DiagnosisSummary? diagnosis;
+  final bool starting;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = diagnosis;
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: AppPalette.primary, borderRadius: BorderRadius.circular(6)),
+              child: const Text('AI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('AI Inspeksi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+            if (d != null) ...[
+              const Text('Selesai', style: TextStyle(color: AppPalette.good, fontSize: 12)),
+              const SizedBox(width: 4),
+              const Icon(Icons.check_circle, color: AppPalette.good, size: 18),
+            ],
+          ]),
+          const SizedBox(height: 12),
+          if (d == null)
+            const Text('Belum ada pemeriksaan untuk komponen ini. Jawab beberapa pertanyaan gejala untuk mendapatkan persentase kondisi dan rekomendasi.')
+          else ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppPalette.primary.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.smart_toy_outlined, color: AppPalette.primary),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(d.summary ?? 'Hasil pemeriksaan tersimpan.', style: const TextStyle(color: AppPalette.primaryDark))),
+                ],
+              ),
+            ),
+            if (d.symptoms.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(d.aiExplanation ? 'Hasil Analisis AI' : 'Temuan dari jawaban', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              for (final symptom in d.symptoms.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Icon(Icons.check_circle, color: AppPalette.good, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(symptom)),
+                  ]),
+                ),
+            ],
+            if (d.recommendation != null) ...[
+              const SizedBox(height: 10),
+              const Text('Rekomendasi', style: TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(d.recommendation!),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              '${d.aiExplanation ? 'Penjelasan oleh AI' : 'Tanpa analisis AI'} • ${_updatedText(d.completedAt)} • pemeriksaan awal, bukan diagnosis mekanik',
+              style: const TextStyle(fontSize: 11, color: AppPalette.muted),
+            ),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: starting ? null : onStart,
+            icon: const Icon(Icons.health_and_safety_outlined),
+            label: Text(d == null ? 'Periksa sekarang' : 'Periksa ulang'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+

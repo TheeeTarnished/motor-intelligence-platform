@@ -64,6 +64,9 @@ class Motorcycle {
     this.odometerKm,
     this.driveType,
     this.coolingType,
+    this.fuelSystem,
+    this.frontBrakeType,
+    this.rearBrakeType,
     this.usageProfile = 'normal',
   });
 
@@ -76,6 +79,11 @@ class Motorcycle {
   final int? odometerKm;
   final String? driveType;
   final String? coolingType;
+  /// fi | carburetor
+  final String? fuelSystem;
+  /// disc | drum
+  final String? frontBrakeType;
+  final String? rearBrakeType;
   final String usageProfile;
 
   String get title => '$brand $model';
@@ -105,6 +113,9 @@ class Motorcycle {
       coolingType: _string(
         _first(json, ['coolingType', 'cooling_type']) ?? specs['coolingType'],
       ),
+      fuelSystem: _string(json['fuelSystem']),
+      frontBrakeType: _string(json['frontBrakeType']),
+      rearBrakeType: _string(json['rearBrakeType']),
       usageProfile: _string(json['usageProfile']) ?? 'normal',
     );
   }
@@ -218,6 +229,7 @@ class MaintenanceSchedule {
     this.atKm,
     this.signs,
     this.heavyUseApplied = false,
+    this.missingFacts = const [],
   });
 
   final String id;
@@ -253,6 +265,8 @@ class MaintenanceSchedule {
   final int? atKm;
   final String? signs;
   final bool heavyUseApplied;
+  /// Motor facts the user still has to fill in before this task can be scheduled (e.g. "jenis rem depan").
+  final List<String> missingFacts;
 
   /// e.g. "Ganti oli mesin"; falls back to the component name for older rules.
   String get taskTitle => taskLabel == null ? title : '$taskLabel ${title[0].toLowerCase()}${title.substring(1)}';
@@ -317,6 +331,9 @@ class MaintenanceSchedule {
       atKm: _int(_map(json['interval'])['atKm']),
       signs: _string(json['signs']),
       heavyUseApplied: json['heavyUseApplied'] == true,
+      missingFacts: (json['missingFacts'] is List ? json['missingFacts'] as List : const [])
+          .map((e) => e.toString())
+          .toList(),
     );
   }
 }

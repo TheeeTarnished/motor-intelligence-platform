@@ -56,6 +56,8 @@ model Motorcycle {
   coolingType     String?  @db.VarChar(30)
   frontBrakeType  String?  @db.VarChar(30)
   rearBrakeType   String?  @db.VarChar(30)
+  // fi | carburetor; filled from MaintenanceSourceModel when the source states it.
+  fuelSystem      String?  @db.VarChar(20)
   // normal | heavy_traffic | flood | rough_road | commercial. Changes schedules only via sourced severe-use rules.
   usageProfile    String   @default("normal") @db.VarChar(30)
   createdAt       DateTime @default(now())
@@ -152,6 +154,8 @@ model MaintenanceRule {
   signsText          String?  @db.Text
   // null = standard schedule; otherwise the usage profile a sourced severe-use rule covers.
   usageCondition     String?  @db.VarChar(30)
+  // Motor facts the rule needs, e.g. {"fuelSystem":"fi"}, {"frontBrakeType":"disc"}, {"anyBrakeType":"disc"}.
+  requires           Json?
   sourceReference    String?  @db.VarChar(1000)
   sourceVersion      String?  @db.VarChar(100)
   sourceNote         String   @db.Text
@@ -179,6 +183,7 @@ model MaintenanceSourceModel {
   sourceName      String?  @db.VarChar(150)
   engineCc        Int?
   coolingType     String?  @db.VarChar(20)
+  fuelSystem      String?  @db.VarChar(20)
   isActive        Boolean  @default(true)
   createdAt       DateTime @default(now())
 
