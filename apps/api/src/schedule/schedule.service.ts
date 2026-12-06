@@ -4,6 +4,7 @@ import {
   CATEGORY_LABELS, TASK_LABELS, Task, compareSchedules, evaluateRecurring, itemTask, taskCovers,
   checkRequirements, FACT_LABELS,
 } from './category-schedule';
+import { resolveModelSpecs } from '../motorcycles/model-specs';
 
 export interface MotorcycleProfile {
   brand: string;
@@ -285,10 +286,14 @@ export class ScheduleService {
       && (!rule.model || normalized(rule.model) === normalized(motorcycle.model))
       && (!rule.coolingType || rule.coolingType === coolingType)
       && (!rule.usageCondition || normalized(rule.usageCondition) === profile);
+    // Facts fixed for this model and year come first. For a model in the spec table a blank fact is the
+    // user's choice (variant or change-over year), so the source's fuel system is not used there.
+    const specs = resolveModelSpecs(motorcycle.brand, motorcycle.model, motorcycle.productionYear);
     const facts = {
-      fuelSystem: motorcycle.fuelSystem ?? sourceModel.fuelSystem ?? null,
-      frontBrakeType: motorcycle.frontBrakeType ?? null,
-      rearBrakeType: motorcycle.rearBrakeType ?? null,
+      fuelSystem: specs.fuelSystem ?? motorcycle.fuelSystem ?? (specs.covered ? null : sourceModel.fuelSystem) ?? null,
+      frontBrakeType: specs.frontBrakeType ?? motorcycle.frontBrakeType ?? null,
+      rearBrakeType: specs.rearBrakeType ?? motorcycle.rearBrakeType ?? null,
+      clutchType: specs.clutchType,
     };
     // Rules whose motor facts are unknown become notes ("isi jenis rem ..."), never a guessed schedule.
     const missingFacts = new Map<string, string[]>();

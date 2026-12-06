@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { CreateMotorcycleDto, OdometerDto, UpdateMotorcycleDto } from './motorcycles.dto';
+import { resolveModelSpecs, withModelSpecs } from './model-specs';
 
 const motorcycleSelect = {
   id: true, ownerId: true, brand: true, model: true, productionYear: true, category: true, variant: true,
@@ -14,7 +15,6 @@ export class MotorcyclesService {
 
   list(ownerId: string) { return this.prisma.db.motorcycle.findMany({ where: { ownerId }, select: motorcycleSelect, orderBy: { createdAt: 'desc' } }); }
 
-  /** Cooling type stated by the maintenance data source for this exact model, when the user did not give one. */
   /** Facts the maintenance source states for this model (cooling type, fuel system), if any. */
   private async sourcedFacts(brand?: string | null, model?: string | null): Promise<{ coolingType: string | null; fuelSystem: string | null }> {
     if (!brand || !model) return { coolingType: null, fuelSystem: null };
@@ -30,9 +30,18 @@ export class MotorcyclesService {
 
   async create(ownerId: string, dto: CreateMotorcycleDto) {
     const sourced = await this.sourcedFacts(dto.brand, dto.model);
-    const data = { ...dto, coolingType: dto.coolingType ?? sourced.coolingType, fuelSystem: dto.fuelSystem ?? sourced.fuelSystem };
+    const specs = resolveModelSpecs(dto.brand, dto.model, dto.productionYear);
+    // Fuel system and brakes fixed for this model and year override what the client sent.
+    const data = withModelSpecs({
+      ...dto,
+      coolingType: dto.coolingType ?? sourced.coolingType,
+      fuelSystem: dto.fuelSystem ?? (specs.covered ? null : sourced.fuelSystem),
+    }, specs);
     return this.prisma.db.motorcycle.create({ data: { ...data, ownerId }, select: motorcycleSelect });
   }
+
+  /** Fuel system and brake types fixed for a model and year; null facts are the user's choice. */
+  specs(brand?: string, model?: string, year?: number) { return resolveModelSpecs(brand, model, year); }
 
   async get(ownerId: string, id: string) {
     const motorcycle = await this.prisma.db.motorcycle.findFirst({ where: { id, ownerId }, select: motorcycleSelect });
@@ -50,12 +59,17 @@ export class MotorcyclesService {
     }
     // A changed model takes the facts its data source states, unless the user sets them explicitly.
     const modelChanged = (dto.brand !== undefined && dto.brand !== existing.brand) || (dto.model !== undefined && dto.model !== existing.model);
-    const data: UpdateMotorcycleDto = { ...dto };
+    let data: UpdateMotorcycleDto = { ...dto };
+    const brand = dto.brand ?? existing.brand;
+    const model = dto.model ?? existing.model;
+    const specs = resolveModelSpecs(brand, model, dto.productionYear ?? existing.productionYear);
     if (modelChanged) {
-      const sourced = await this.sourcedFacts(dto.brand ?? existing.brand, dto.model ?? existing.model);
+      const sourced = await this.sourcedFacts(brand, model);
       if (dto.coolingType === undefined) data.coolingType = sourced.coolingType;
-      if (dto.fuelSystem === undefined) data.fuelSystem = sourced.fuelSystem;
+      if (dto.fuelSystem === undefined) data.fuelSystem = specs.covered ? null : sourced.fuelSystem;
     }
+    // Fuel system and brakes fixed for this model and year always win over the client's values.
+    data = withModelSpecs(data, specs);
     return this.prisma.db.motorcycle.update({ where: { id }, data, select: motorcycleSelect });
   }
 

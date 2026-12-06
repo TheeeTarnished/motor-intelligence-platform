@@ -310,6 +310,7 @@ model DiagnosticSession {
   provider      String?   @db.VarChar(100)
   model         String?   @db.VarChar(150)
   promptVersion String?   @db.VarChar(100)
+  odometerValue Int?
 
   user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   motorcycle Motorcycle           @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)

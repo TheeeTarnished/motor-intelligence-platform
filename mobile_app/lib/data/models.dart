@@ -121,6 +121,33 @@ class Motorcycle {
   }
 }
 
+/// Fuel system and brake types fixed for a model and production year (from the API's spec table).
+/// A null fact is the user's choice; [notes] says why it is left open.
+@immutable
+class ModelSpecs {
+  const ModelSpecs({this.covered = false, this.facts = const {}, this.notes = const {}});
+
+  static const factKeys = ['fuelSystem', 'frontBrakeType', 'rearBrakeType'];
+
+  final bool covered;
+  final Map<String, String?> facts;
+  final Map<String, String> notes;
+
+  String? operator [](String fact) => facts[fact];
+
+  factory ModelSpecs.fromJson(Map<String, dynamic> json) {
+    final notes = _map(json['notes']);
+    return ModelSpecs(
+      covered: json['covered'] == true,
+      facts: {for (final fact in factKeys) fact: _string(json[fact])},
+      notes: {
+        for (final entry in notes.entries)
+          if (entry.value != null) entry.key: entry.value.toString(),
+      },
+    );
+  }
+}
+
 @immutable
 class MaintenanceRecord {
   const MaintenanceRecord({
@@ -1040,3 +1067,227 @@ class ServicePhoto {
   );
 }
 
+
+/// Last saved AI inspection of a component, as used for its condition.
+@immutable
+class ComponentInspection {
+  const ComponentInspection({
+    required this.sessionId,
+    this.completedAt,
+    this.odometerKm,
+    this.symptomPercent,
+    this.safetyWarning = false,
+    this.daysAgo,
+    this.kmAgo,
+    this.stale = false,
+    this.recheck = false,
+    this.verdictLabel,
+    this.summary,
+    this.findings = const [],
+  });
+
+  final String sessionId;
+  final DateTime? completedAt;
+  final int? odometerKm;
+  final int? symptomPercent;
+  final bool safetyWarning;
+  final int? daysAgo;
+  final int? kmAgo;
+  /// The part was serviced after this inspection, so it no longer counts.
+  final bool stale;
+  /// No sourced rule and the inspection is older than 30 days / 1,000 km.
+  final bool recheck;
+  final String? verdictLabel;
+  final String? summary;
+  final List<String> findings;
+
+  factory ComponentInspection.fromJson(Map<String, dynamic> json) => ComponentInspection(
+    sessionId: _string(json['sessionId']) ?? '',
+    completedAt: _date(json['completedAt']),
+    odometerKm: _int(json['odometerValue']),
+    symptomPercent: _int(json['symptomPercent']),
+    safetyWarning: json['safetyWarning'] == true,
+    daysAgo: _int(json['daysAgo']),
+    kmAgo: _int(json['kmAgo']),
+    stale: json['stale'] == true,
+    recheck: json['recheck'] == true,
+    verdictLabel: _string(json['verdictLabel']),
+    summary: _string(json['summary']),
+    findings: [
+      for (final symptom in _maps(json['possibleSymptoms']))
+        [
+          _string(symptom['name']),
+          ...(symptom['evidence'] is List ? (symptom['evidence'] as List).map((e) => '$e') : const <String>[]),
+        ].whereType<String>().join(' — '),
+    ],
+  );
+}
+
+/// One component of one motorcycle: status, interval left and (only with a saved inspection) condition.
+@immutable
+class ComponentStatus {
+  const ComponentStatus({
+    required this.componentId,
+    required this.code,
+    required this.name,
+    required this.status,
+    required this.statusLabel,
+    this.group,
+    this.description,
+    this.priority,
+    this.reasons = const [],
+    this.conditionPercent,
+    this.conditionBasis,
+    this.intervalPercent,
+    this.remainingKm,
+    this.remainingDays,
+    this.estimateDays,
+    this.estimateBasis,
+    this.nextTask,
+    this.nextTaskLabel,
+    this.recommendation,
+    this.inspection,
+    this.diagnosable = false,
+    this.signs,
+    this.schedules = const [],
+  });
+
+  final String componentId;
+  final String code;
+  final String name;
+  /// replace | overdue | check | soon | good | as_needed | no_data | unchecked
+  final String status;
+  final String statusLabel;
+  final String? group;
+  final String? description;
+  /// 1 Perlu Diganti, 2 Terlambat Servis, 3 Perlu Diperiksa, 4 Mendekati Jadwal; null = not on Beranda.
+  final int? priority;
+  final List<String> reasons;
+  final int? conditionPercent;
+  final String? conditionBasis;
+  final int? intervalPercent;
+  final int? remainingKm;
+  final int? remainingDays;
+  final int? estimateDays;
+  final String? estimateBasis;
+  final String? nextTask;
+  final String? nextTaskLabel;
+  final String? recommendation;
+  final ComponentInspection? inspection;
+  final bool diagnosable;
+  final String? signs;
+  final List<Map<String, dynamic>> schedules;
+
+  bool get needsAttention => priority != null;
+
+  /// The number to show and what it means: condition when inspected, otherwise the interval left.
+  ({int value, bool isCondition})? get displayPercent {
+    if (conditionPercent != null) return (value: conditionPercent!, isCondition: true);
+    if (intervalPercent != null) return (value: intervalPercent!, isCondition: false);
+    return null;
+  }
+
+  factory ComponentStatus.fromJson(Map<String, dynamic> json) {
+    final next = _map(json['nextTask']);
+    final inspection = json['inspection'];
+    return ComponentStatus(
+      componentId: _string(json['componentId']) ?? '',
+      code: _string(json['code']) ?? '',
+      name: _string(json['name']) ?? 'Komponen',
+      status: _string(json['status']) ?? 'unchecked',
+      statusLabel: _string(json['statusLabel']) ?? 'Belum diperiksa',
+      group: _string(json['group']),
+      description: _string(json['description']),
+      priority: _int(json['priority']),
+      reasons: json['reasons'] is List ? (json['reasons'] as List).map((e) => '$e').toList() : const [],
+      conditionPercent: _int(json['conditionPercent']),
+      conditionBasis: _string(json['conditionBasis']),
+      intervalPercent: _int(json['intervalPercent']),
+      remainingKm: _int(json['remainingKm']),
+      remainingDays: _int(json['remainingDays']),
+      estimateDays: _int(json['estimateDays']),
+      estimateBasis: _string(json['estimateBasis']),
+      nextTask: _string(next['task']),
+      nextTaskLabel: _string(next['label']),
+      recommendation: _string(json['recommendation']),
+      inspection: inspection is Map ? ComponentInspection.fromJson(_map(inspection)) : null,
+      diagnosable: json['diagnosable'] == true,
+      signs: _string(json['signs']),
+      schedules: _maps(json['schedules']),
+    );
+  }
+}
+
+@immutable
+class ComponentStatusOverview {
+  const ComponentStatusOverview({required this.reliable, this.message, this.currentOdometer, this.kmPerDay, this.components = const []});
+  final bool reliable;
+  final String? message;
+  final int? currentOdometer;
+  final num? kmPerDay;
+  /// Already in Beranda order (priority, then the lower number).
+  final List<ComponentStatus> components;
+
+  List<ComponentStatus> get attention => components.where((c) => c.needsAttention).toList();
+
+  factory ComponentStatusOverview.fromJson(Map<String, dynamic> json) => ComponentStatusOverview(
+    reliable: json['reliable'] != false,
+    message: _string(json['message']),
+    currentOdometer: _int(json['currentOdometer']),
+    kmPerDay: _num(json['kmPerDay']),
+    components: _maps(json['components']).map(ComponentStatus.fromJson).where((c) => c.componentId.isNotEmpty).toList(),
+  );
+}
+
+/// A service or a saved AI inspection of one component.
+@immutable
+class ComponentHistoryEntry {
+  const ComponentHistoryEntry({
+    required this.kind,
+    required this.id,
+    this.date,
+    this.odometerKm,
+    this.title,
+    this.workshopName,
+    this.cost,
+    this.notes,
+    this.symptomPercent,
+    this.conditionPercent,
+    this.verdictLabel,
+    this.safetyWarning = false,
+    this.summary,
+  });
+
+  /// service | inspection
+  final String kind;
+  final String id;
+  final DateTime? date;
+  final int? odometerKm;
+  final String? title;
+  final String? workshopName;
+  final num? cost;
+  final String? notes;
+  final int? symptomPercent;
+  final int? conditionPercent;
+  final String? verdictLabel;
+  final bool safetyWarning;
+  final String? summary;
+
+  bool get isInspection => kind == 'inspection';
+
+  factory ComponentHistoryEntry.fromJson(Map<String, dynamic> json) => ComponentHistoryEntry(
+    kind: _string(json['kind']) ?? 'service',
+    id: _string(json['id']) ?? '',
+    date: _date(json['date']),
+    odometerKm: _int(json['odometerValue']),
+    title: _string(json['title']),
+    workshopName: _string(json['workshopName']),
+    cost: _num(json['cost']),
+    notes: _string(json['notes']),
+    symptomPercent: _int(json['symptomPercent']),
+    conditionPercent: _int(json['conditionPercent']),
+    verdictLabel: _string(json['verdictLabel']),
+    safetyWarning: json['safetyWarning'] == true,
+    summary: _string(json['summary']),
+  );
+}

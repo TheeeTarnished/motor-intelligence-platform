@@ -12,7 +12,8 @@
     "prebuild": "npm run prisma:generate",
     "test": "jest --runInBand",
     "test:watch": "jest --watch",
-    "import:rules": "ts-node -r tsconfig-paths/register src/importer/import-maintenance-rules.ts"
+    "import:rules": "ts-node -r tsconfig-paths/register src/importer/import-maintenance-rules.ts",
+    "apply:model-specs": "ts-node -r tsconfig-paths/register src/motorcycles/apply-model-specs.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

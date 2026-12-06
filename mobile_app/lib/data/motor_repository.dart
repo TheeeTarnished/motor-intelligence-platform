@@ -44,6 +44,12 @@ class MotorRepository {
     _object(await _api.get('/motorcycles/${_segment(id)}')),
   );
 
+  Future<ModelSpecs> modelSpecs(String brand, String model, int? year) async =>
+      ModelSpecs.fromJson(_object(await _api.get(
+        '/motorcycles/specs',
+        queryParameters: {'brand': brand, 'model': model, if (year != null) 'year': year},
+      )));
+
   Future<Motorcycle> createMotorcycle(Map<String, dynamic> values) async =>
       Motorcycle.fromJson(
         _object(await _api.post('/motorcycles', data: values)),
@@ -108,6 +114,18 @@ class MotorRepository {
       ScheduleOverview.fromJson(
         await _api.get('/motorcycles/${_segment(id)}/schedules'),
       );
+
+  Future<ComponentStatusOverview> componentStatus(String id) async =>
+      ComponentStatusOverview.fromJson(
+        _object(await _api.get('/motorcycles/${_segment(id)}/components/status')),
+      );
+
+  Future<List<ComponentHistoryEntry>> componentHistory(String motorcycleId, String componentId) async =>
+      _maps(_object(await _api.get(
+        '/motorcycles/${_segment(motorcycleId)}/components/${_segment(componentId)}/history',
+      ))['entries'])
+          .map(ComponentHistoryEntry.fromJson)
+          .toList();
 
   Future<CostSummary> costSummary(String id) async => CostSummary.fromJson(
     _object(await _api.get('/motorcycles/${_segment(id)}/maintenance-costs')),
@@ -280,6 +298,10 @@ class MotorRepository {
   Future<Map<String, dynamic>> diagnosticResult(String id) async =>
       _object(await _api.get('/diagnostics/sessions/${_segment(id)}/result'));
 
+  /// "Simpan hasil": only saved results count for the component condition.
+  Future<void> saveDiagnostic(String sessionId) async =>
+      _api.post('/diagnostics/sessions/${_segment(sessionId)}/save');
+
   Future<List<Map<String, dynamic>>> diagnosticHistory() async =>
       _list(await _api.get('/diagnostics/history')).map(_object).toList();
 
@@ -290,6 +312,9 @@ class MotorRepository {
       return value.map((key, value) => MapEntry(key.toString(), value));
     return <String, dynamic>{};
   }
+
+  static List<Map<String, dynamic>> _maps(dynamic value) =>
+      value is List ? value.whereType<Map>().map(_object).toList() : const [];
 
   static List<dynamic> _list(dynamic value) {
     if (value is List) return value;

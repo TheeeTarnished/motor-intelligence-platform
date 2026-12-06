@@ -174,6 +174,8 @@ describe('rule requirements (decisions H and I)', () => {
     expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'disc' }).status).toBe('met');
     expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'drum', rearBrakeType: 'drum' }).status).toBe('unmet');
     expect(checkRequirements({ anyBrakeType: 'disc' }, { frontBrakeType: 'drum' }).status).toBe('unknown');
+    expect(checkRequirements({ clutchType: 'cable' }, { clutchType: 'cable' }).status).toBe('met');
+    expect(checkRequirements({ clutchType: 'hydraulic' }, { clutchType: 'cable' }).status).toBe('unmet');
   });
 
   it('importer widens a category-limited part to the new category only', () => {
@@ -185,7 +187,7 @@ describe('rule requirements (decisions H and I)', () => {
 });
 
 describe('category schedule with unknown motor facts', () => {
-  const motor = { id: 'm1', brand: 'Honda', model: 'Supra X 125', category: 'manual_non_clutch', currentOdometer: 5000, usageProfile: 'normal', coolingType: 'air', fuelSystem: null, frontBrakeType: null, rearBrakeType: 'drum' };
+  const motor = { id: 'm1', brand: 'Honda', model: 'Supra X 125', productionYear: 2015, category: 'manual_non_clutch', currentOdometer: 5000, usageProfile: 'normal', coolingType: 'air', fuelSystem: null, frontBrakeType: null, rearBrakeType: 'drum' };
   const src = { sourceReference: 'Bebek', sourceVersion: 'v1', vehicleCategory: 'manual_non_clutch', brand: 'Honda', model: 'Supra X 125', coolingType: 'air', fuelSystem: 'fi' };
   const mk = (id: string, code: string, requires: unknown) => ({
     id, componentId: `c-${code}`, component: { id: `c-${code}`, code, name: code, groupName: 'g', description: null }, task: 'replace', scheduleKind: 'recurring',
@@ -204,7 +206,7 @@ describe('category schedule with unknown motor facts', () => {
     },
   };
 
-  it('uses the sourced fuel system, skips unmet rules, and turns unknown brake facts into notes', async () => {
+  it('uses the fixed fuel system, skips unmet rules, and turns unknown brake facts into notes', async () => {
     const result: any = await new ScheduleService(p as any).listForMotorcycle('u', 'm1');
     expect(result.fuelSystem).toBe('fi');
     expect(result.schedules.map((s: any) => s.ruleId).sort()).toEqual(['rear', 'tb']);

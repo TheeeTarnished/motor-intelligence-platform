@@ -15,6 +15,7 @@ export const ruleRequiresSchema = z.object({
   frontBrakeType: BRAKE_TYPE.optional(),
   rearBrakeType: BRAKE_TYPE.optional(),
   anyBrakeType: BRAKE_TYPE.optional(),
+  clutchType: z.enum(['cable', 'hydraulic']).optional(),
 }).strict().refine((r) => Object.keys(r).length > 0, { message: 'requires must name at least one fact' });
 export type RuleRequires = z.infer<typeof ruleRequiresSchema>;
 

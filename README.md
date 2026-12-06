@@ -309,6 +309,9 @@ Base URL lokal: `http://localhost:3001/api/v1`.
 | `GET` | `/diagnostics/sessions/:id` | Baca status dan pertanyaan sesi. |
 | `POST` | `/diagnostics/sessions/:id/answers` | Simpan jawaban dan maju ke pertanyaan berikutnya/LLM. |
 | `GET` | `/diagnostics/sessions/:id/result` | Ambil hasil yang telah tersedia. |
+| `POST` | `/diagnostics/sessions/:id/save` | Simpan hasil inspeksi; hanya hasil tersimpan yang dipakai untuk kondisi komponen. |
+| `GET` | `/motorcycles/:id/components/status` | Status tiap komponen motor: prioritas Beranda, sisa interval, kondisi beserta dasarnya, inspeksi terakhir, estimasi. |
+| `GET` | `/motorcycles/:id/components/:componentId/history` | Riwayat servis dan inspeksi AI tersimpan untuk satu komponen. |
 | `GET` | `/diagnostics/history` | Riwayat sesi diagnosis. |
 | `GET` | `/health` | Pemeriksaan API/database. |
 

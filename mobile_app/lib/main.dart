@@ -7,6 +7,7 @@ import 'providers/app_providers.dart';
 import 'ui/app_screens.dart';
 import 'ui/auth/login_screen.dart';
 import 'ui/auth/register_screen.dart';
+import 'ui/component_screens.dart';
 import 'ui/diagnostic_screens.dart';
 import 'ui/maintenance_screens.dart';
 import 'ui/motor_dashboard.dart';
@@ -79,7 +80,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/motorcycles/:id/components/:componentId',
-        builder: (context, state) => MaintenanceDetailScreen(
+        builder: (context, state) => ComponentDetailScreen(
+          motorcycleId: state.pathParameters['id']!,
+          componentId: state.pathParameters['componentId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/motorcycles/:id/components/:componentId/history',
+        builder: (context, state) => ComponentHistoryScreen(
           motorcycleId: state.pathParameters['id']!,
           componentId: state.pathParameters['componentId']!,
         ),

@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { USAGE_PROFILES } from '../common/usage-profiles';
 
@@ -39,4 +40,10 @@ export class UpdateMotorcycleDto {
 export class OdometerDto {
   @IsInt() @Min(0) odometerValue!: number;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+export class ModelSpecsQueryDto {
+  @IsString() @MaxLength(100) brand!: string;
+  @IsString() @MaxLength(100) model!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1885) @Max(new Date().getUTCFullYear() + 1) year?: number;
 }

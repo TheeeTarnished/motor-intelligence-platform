@@ -5,7 +5,8 @@ import { AiCompleteAction, AiQuestionRequest } from '../ai/ai-provider.interface
 import { PROMPT_VERSION } from '../ai/claude-ai.provider';
 import { ScheduleService } from '../schedule/schedule.service';
 import { AnswerDiagnosticDto, StartDiagnosticDto } from './diagnostic.dto';
-import { BASIC_QUESTIONS, identifyDiagnosticComponent, isComponentCompatible } from './basic-questions';
+import { identifyDiagnosticComponent, isComponentCompatible, questionsFor } from './basic-questions';
+import { SAVED_STATUS, componentsFromOverview } from './component-status.service';
 import {
   MIN_COUNTED_ANSWERS, QuestionScoring, SCORING_VERSION, VERDICT_LABELS, VERDICT_PRIORITY, Verdict,
   answerWeight, basicScoring, combinedPercent, symptomScore, verdictFor,
@@ -50,12 +51,15 @@ export class DiagnosticService {
     if (!component) throw new NotFoundException({ code: 'COMPONENT_NOT_FOUND', message: 'Component not found' });
     const key = identifyDiagnosticComponent(component);
     if (!key) throw new BadRequestException({ code: 'UNSUPPORTED_COMPONENT', message: 'No diagnostic questionnaire is defined for this component' });
-    if (!isComponentCompatible(key, motorcycle)) throw new BadRequestException({ code: 'INCOMPATIBLE_COMPONENT', message: 'This diagnostic component is not applicable to the motorcycle profile' });
-    const definitions = BASIC_QUESTIONS.filter((question) => question.component === key);
+    if (!(await this.appliesTo(userId, motorcycle, component.id, key))) {
+      throw new BadRequestException({ code: 'INCOMPATIBLE_COMPONENT', message: 'This diagnostic component is not applicable to the motorcycle profile' });
+    }
+    const definitions = questionsFor(key, component.code, motorcycle.category);
     const session = await db.diagnosticSession.create({
       data: {
         userId, motorcycleId: motorcycle.id, componentId: component.id,
-        status: 'in_progress', startedAt: new Date(), promptVersion: 'basic-questions-v1',
+        status: 'in_progress', startedAt: new Date(), promptVersion: 'basic-questions-v2',
+        odometerValue: motorcycle.currentOdometer ?? null,
         questions: { create: definitions.map((question) => ({
           sequence: question.sequence, questionType: question.questionType,
           questionText: question.questionText, optionsJson: question.options,
@@ -65,6 +69,34 @@ export class DiagnosticService {
       }, include: sessionInclude,
     });
     return { ...this.withNextQuestion(session), llmAvailable: !!this.ai.info };
+  }
+
+  /**
+   * When the motorcycle's category data lists its components, only those can be inspected (so a matic never gets
+   * clutch questions). Otherwise the motorcycle profile decides.
+   */
+  private async appliesTo(userId: string, motorcycle: any, componentId: string, key: ReturnType<typeof identifyDiagnosticComponent> & string) {
+    try {
+      const overview: any = await this.schedules.listForMotorcycle(userId, motorcycle.id);
+      if (overview.reliable) return componentsFromOverview(overview).some((component) => component.id === componentId);
+      return isComponentCompatible(key, { ...motorcycle, coolingType: overview.coolingType ?? motorcycle.coolingType });
+    } catch (error) {
+      this.logger.warn(`Schedule lookup failed for motorcycle ${motorcycle.id}: ${error instanceof Error ? error.message : 'unknown error'}`);
+      return isComponentCompatible(key, motorcycle);
+    }
+  }
+
+  /** "Simpan hasil" (N8): only a saved result counts for the component condition. Saving twice is harmless. */
+  async save(userId: string, sessionId: string) {
+    const db = this.prisma.db;
+    const session = await db.diagnosticSession.findFirst({ where: { id: sessionId, userId }, include: { result: true } });
+    if (!session) throw new NotFoundException({ code: 'DIAGNOSTIC_SESSION_NOT_FOUND', message: 'Diagnostic session not found' });
+    if (session.status === SAVED_STATUS) return { sessionId, status: SAVED_STATUS };
+    if (!session.result || (session.status !== 'completed' && session.status !== 'needs_review')) {
+      throw new BadRequestException({ code: 'SESSION_NOT_FINISHED', message: 'Finish the inspection before saving it' });
+    }
+    await db.diagnosticSession.update({ where: { id: sessionId }, data: { status: SAVED_STATUS } });
+    return { sessionId, status: SAVED_STATUS };
   }
 
   async get(userId: string, sessionId: string) {
@@ -229,7 +261,7 @@ export class DiagnosticService {
     const fromAnswers = answers
       .map((answer: any) => ({ answer, weight: answerWeight(answer, context.hasServiceRecord) }))
       .filter((entry: any) => entry.weight != null && entry.weight >= 2)
-      .map((entry: any) => ({ name: entry.answer.question.questionText, evidence: [`Jawaban: ${entry.answer.answerValue}`] }));
+      .map((entry: any) => ({ name: entry.answer.question.questionText, evidence: [`Dari jawaban Anda: ${entry.answer.answerValue}`] }));
     const sources = [`${symptom.counted} jawaban yang dinilai`, ...(context.servicePercent != null ? ['catatan servis terakhir dan interval manual'] : [])];
     const summary = explanation?.summary
       ?? `Kondisi dihitung dari ${sources.join(' dan ')}. ${VERDICT_LABELS[verdict]}.`;

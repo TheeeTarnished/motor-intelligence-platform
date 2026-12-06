@@ -136,6 +136,7 @@ export interface MotorFacts {
   fuelSystem?: string | null;
   frontBrakeType?: string | null;
   rearBrakeType?: string | null;
+  clutchType?: string | null;
 }
 
 export const FACT_LABELS: Record<string, string> = {
@@ -143,6 +144,7 @@ export const FACT_LABELS: Record<string, string> = {
   frontBrakeType: 'jenis rem depan',
   rearBrakeType: 'jenis rem belakang',
   anyBrakeType: 'jenis rem depan dan belakang',
+  clutchType: 'jenis kopling (kabel/hidrolik)',
 };
 
 /**
@@ -155,7 +157,7 @@ export function checkRequirements(requires: unknown, facts: MotorFacts): { statu
   const value = (v?: string | null) => (v ?? '').trim().toLowerCase() || null;
   const missing: string[] = [];
   let unmet = false;
-  for (const key of ['fuelSystem', 'frontBrakeType', 'rearBrakeType'] as const) {
+  for (const key of ['fuelSystem', 'frontBrakeType', 'rearBrakeType', 'clutchType'] as const) {
     if (!req[key]) continue;
     const actual = value(facts[key]);
     if (!actual) missing.push(key);

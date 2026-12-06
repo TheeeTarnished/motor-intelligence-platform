@@ -75,10 +75,38 @@ Format: `Pilihan = bobot`
 4. Volume cairan berkurang: Tidak = 0 · Ya = 2 · Belum pernah diperiksa = –
 5. Terakhir diperiksa/diganti: < 6 bulan = 0 · 6–12 bulan = 1 · > 1 tahun = 2 · Tidak ingat = –
 
+### CVT & V-belt (matic) — ditambahkan 2026-12-05, `basic-questions-v2`
+Dipakai untuk komponen `cvt`, `v-belt`, `cvt-roller-slider`, `cvt-clutch-shoe`. Hanya untuk motor matic.
+1. Bergetar saat mulai jalan dari diam: Tidak = 0 · Kadang-kadang = 1 · Ya = 2
+2. Selip saat digas (putaran naik, laju tidak bertambah): Tidak = 0 · Kadang-kadang = 2 · Ya = 3
+3. Bunyi dari area CVT: Tidak ada = 0 · Kretek atau pletak = 2 · Mendengung = 2 · Bunyi lainnya = 1
+4. Tarikan menengah-atas tertahan / kecepatan maksimal turun: Tidak = 0 · Kadang-kadang = 1 · Ya = 2
+5. Terakhir CVT dibersihkan/diservis: < 6 bulan = 0 · 6–12 bulan = 1 · > 1 tahun = 2 · Tidak ingat = –
+
+Sumber gejala: artikel bengkel dan media otomotif (GridOto, detikOto "tanda V-belt harus diganti" dan "roller CVT aus", Viva, Carmudi). Getaran saat mulai jalan menandakan kampas ganda/mangkok, selip menandakan V-belt atau kampas, bunyi kretek menandakan roller/slider, dengung menandakan bearing atau oli gardan.
+
+### Kopling (bebek dan motor kopling) — ditambahkan 2026-12-05, `basic-questions-v2`
+Dipakai untuk komponen `clutch`, `clutch-cable`, `clutch-housing`. Hanya untuk kategori bebek dan kopling.
+1. Putaran naik tetapi motor lambat melaju: Tidak = 0 · Kadang-kadang = 2 · Ya = 3
+2. Selip saat menanjak atau berbeban: Tidak = 0 · Kadang-kadang = 2 · Ya = 3
+3. Gigi susah masuk, keras, atau menyentak: Tidak = 0 · Kadang-kadang = 1 · Ya = 2
+4. Bebek: bau gosong setelah macet/menanjak: Tidak = 0 · Ya = 2 · Tidak tahu = –
+   Kopling: rasa tuas kopling: Normal = 0 · Berat atau keras = 2 · Seret atau tersendat = 2 · Terlalu longgar = 1
+5. Terakhir disetel/diperiksa: < 6 bulan = 0 · 6–12 bulan = 1 · > 1 tahun = 2 · Tidak ingat = –
+
+Sumber gejala: GridOto (kopling selip), Moladin, Pojoksatu. Semua model kopling di katalog memakai **kopling kabel** dari pabrik (kopling hidrolik hanya ditemukan sebagai modifikasi), jadi `clutchType = cable` dan minyak kopling hidrolik tidak ditampilkan.
+
+### Kampas rem depan/belakang (bebek dan kopling)
+Memakai set pertanyaan sistem rem dengan bobot yang sama; kalimatnya menyebut "rem depan"/"tuas rem depan" atau "rem belakang"/"pedal rem belakang".
+
+### Pemetaan komponen
+Komponen dipetakan ke set pertanyaan berdasarkan **kode persis**, bukan nama. Jadi oli gardan, oli shock, saringan oli, dan minyak rem tidak lagi mendapat pertanyaan oli mesin atau kampas rem; komponen itu belum punya inspeksi AI.
+
 ## Keputusan
 
 - A. Provider LLM: Claude (Anthropic). Model default `claude-opus-5-5`, bisa diganti lewat `LLM_MODEL` (misalnya `claude-haiku-5-5` yang lebih murah).
 - B. Penggabungan: nilai terendah dari skor gejala dan skor servis.
 - C. Batas putusan: ≥70 Masih bagus · 30–69 Masih bisa dipakai, layak diganti · <30 Harus diganti/diperiksa.
 - Kecukupan data: minimal 3 jawaban yang dinilai, atau ada skor servis bersumber.
+- D. (2026-12-05) Hanya hasil yang **disimpan** pengguna (status sesi `saved`) yang dipakai untuk kondisi komponen. Lihat `docs/rencana-beranda-kondisi-komponen.md`.
 - Masih terbuka: kebijakan retensi data sesi/jawaban/hasil diagnosis.

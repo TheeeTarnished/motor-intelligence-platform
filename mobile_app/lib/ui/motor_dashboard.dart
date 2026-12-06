@@ -10,6 +10,7 @@ import '../data/motor_images.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
+import 'component_screens.dart' show ComponentSummaryPanel;
 import 'maintenance_screens.dart';
 import 'user_avatar.dart';
 
@@ -83,22 +84,30 @@ Widget _sectionLabel(String text, {Widget? trailing}) => Padding(
 
 /// Data for one motorcycle shown on the home and "Motor Saya" screens.
 class _MotorBundle {
-  _MotorBundle(this.motor, this.schedules, this.checklist);
+  _MotorBundle(this.motor, this.schedules, this.checklist, [this.components]);
   final Motorcycle motor;
   final ScheduleOverview schedules;
   final WeeklyChecklist? checklist;
+  /// Per-component status (Beranda only).
+  final ComponentStatusOverview? components;
 
   /// Items that need the user: overdue first, then due.
   List<MaintenanceSchedule> get attention => schedules.schedules.where((s) => s.status == 'overdue' || s.status == 'due').toList();
 }
 
-Future<_MotorBundle> _loadBundle(WidgetRef ref, Motorcycle motor) async {
+Future<_MotorBundle> _loadBundle(WidgetRef ref, Motorcycle motor, {bool withComponents = false}) async {
   final repo = ref.read(motorRepositoryProvider);
   final results = await Future.wait<Object?>([
     repo.scheduleOverview(motor.id),
     repo.weeklyChecklist(motor.id).then<Object?>((value) => value, onError: (_) => null),
+    if (withComponents) repo.componentStatus(motor.id),
   ]);
-  return _MotorBundle(motor, results[0]! as ScheduleOverview, results[1] as WeeklyChecklist?);
+  return _MotorBundle(
+    motor,
+    results[0]! as ScheduleOverview,
+    results[1] as WeeklyChecklist?,
+    withComponents ? results[2] as ComponentStatusOverview : null,
+  );
 }
 
 const _categoryLabels = {'matic': 'Matic', 'manual_non_clutch': 'Bebek', 'manual_clutch': 'Kopling'};
@@ -158,7 +167,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final motorcycles = await repo.motorcycles();
     final notifications = await repo.notifications().catchError((_) => <AppNotification>[]);
     final selected = motorcycles.where((m) => m.id == _selectedId).firstOrNull ?? motorcycles.firstOrNull;
-    final bundle = selected == null ? null : await _loadBundle(ref, selected);
+    final bundle = selected == null ? null : await _loadBundle(ref, selected, withComponents: true);
     return _HomeData(motorcycles, bundle, notifications.where((n) => !n.read).length);
   }
 
@@ -241,9 +250,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               .toList(),
                         ),
                       ),
-                    _MotorSummaryCard(bundle: bundle, onTap: () => _open('/motorcycles/${_enc(bundle.motor.id)}')),
-                    _sectionLabel('Perlu Perhatian'),
-                    _AttentionList(bundle: bundle, onOpen: _open),
+                    _MotorSummaryCard(
+                      bundle: bundle,
+                      onTap: () => _open('/motorcycles/${_enc(bundle.motor.id)}'),
+                      onUpdateKm: () => _open('/motorcycles/${_enc(bundle.motor.id)}/odometer'),
+                    ),
+                    _sectionLabel('Ringkasan Komponen'),
+                    if (bundle.components case final components?)
+                      ComponentSummaryPanel(overview: components, motorcycleId: bundle.motor.id, onOpen: _open)
+                    else
+                      ScheduleUnavailableCard(overview: bundle.schedules),
                     const SizedBox(height: 16),
                     _RecommendationCard(bundle: bundle, onOpen: _open),
                   ],
@@ -335,9 +351,11 @@ class _EmptyMotorCard extends StatelessWidget {
 }
 
 class _MotorSummaryCard extends StatelessWidget {
-  const _MotorSummaryCard({required this.bundle, required this.onTap});
+  const _MotorSummaryCard({required this.bundle, required this.onTap, this.onUpdateKm});
   final _MotorBundle bundle;
   final VoidCallback onTap;
+  /// Beranda: odometer changes recompute every component status.
+  final VoidCallback? onUpdateKm;
 
   @override
   Widget build(BuildContext context) {
@@ -371,44 +389,14 @@ class _MotorSummaryCard extends StatelessWidget {
               _StatusSummary(overview: bundle.schedules)
             else
               Text(bundle.schedules.message ?? 'Jadwal servis belum dapat dihitung.', style: const TextStyle(color: AppPalette.muted)),
+            if (onUpdateKm != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(onPressed: onUpdateKm, icon: const Icon(Icons.speed, size: 18), label: const Text('Perbarui km')),
+              ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _AttentionList extends StatelessWidget {
-  const _AttentionList({required this.bundle, required this.onOpen});
-  final _MotorBundle bundle;
-  final Future<void> Function(String) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final motorPath = '/motorcycles/${_enc(bundle.motor.id)}';
-    if (!bundle.schedules.reliable) return ScheduleUnavailableCard(overview: bundle.schedules);
-    final items = bundle.attention.take(4).toList();
-    if (items.isEmpty) {
-      return _Panel(
-        child: Row(children: [
-          const Icon(Icons.check_circle_outline, color: AppPalette.good),
-          const SizedBox(width: 12),
-          Expanded(child: Text(bundle.schedules.count('unknown') > 0
-              ? 'Belum ada yang jatuh tempo. ${bundle.schedules.count('unknown')} perawatan masih butuh data servis terakhir.'
-              : 'Belum ada perawatan yang jatuh tempo.')),
-        ]),
-      );
-    }
-    return _Panel(
-      padding: EdgeInsets.zero,
-      child: Column(children: [
-        for (final s in items) ...[
-          ScheduleRow(schedule: s, onTap: s.componentId == null ? null : () => onOpen('$motorPath/components/${_enc(s.componentId!)}')),
-          if (s != items.last) const Divider(height: 1, indent: 50),
-        ],
-        if (bundle.attention.length > items.length)
-          TextButton(onPressed: () => onOpen('$motorPath/schedule'), child: Text('Lihat ${bundle.attention.length - items.length} lainnya')),
-      ]),
     );
   }
 }
@@ -421,12 +409,12 @@ class _RecommendationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final motorPath = '/motorcycles/${_enc(bundle.motor.id)}';
-    final first = bundle.attention.firstOrNull;
+    final first = bundle.components?.attention.firstOrNull;
     final String text;
     final String target;
     if (first != null) {
-      text = recommendationText(first);
-      target = first.componentId == null ? '$motorPath/schedule' : '$motorPath/components/${_enc(first.componentId!)}';
+      text = '${first.name}: ${first.recommendation ?? first.statusLabel}';
+      target = '$motorPath/components/${_enc(first.componentId)}';
     } else if (bundle.checklist?.isDue == true) {
       text = 'Lakukan checklist mingguan: ban, lampu, rem, dan oli.';
       target = '$motorPath/checklist';
@@ -697,6 +685,10 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
                   ),
                 if (fuelSystemLabels[motor.fuelSystem] != null)
                   Chip(label: Text(fuelSystemLabels[motor.fuelSystem]!), visualDensity: VisualDensity.compact),
+                if (brakeTypeLabels[motor.frontBrakeType] != null)
+                  Chip(label: Text('Rem depan ${brakeTypeLabels[motor.frontBrakeType]!.toLowerCase()}'), visualDensity: VisualDensity.compact),
+                if (brakeTypeLabels[motor.rearBrakeType] != null)
+                  Chip(label: Text('Rem belakang ${brakeTypeLabels[motor.rearBrakeType]!.toLowerCase()}'), visualDensity: VisualDensity.compact),
                 ActionChip(
                   avatar: const Icon(Icons.speed, size: 18),
                   label: Text('${_km.format(motor.odometerKm ?? 0)} km · Perbarui'),
