@@ -59,9 +59,9 @@ class ApiClient {
               error.response?.statusCode == 401 &&
               request.extra['skipAuth'] != true &&
               request.extra['retried'] != true &&
-              !request.path.endsWith('/auth/refresh') &&
-              !request.path.endsWith('/auth/login') &&
-              !request.path.endsWith('/auth/register');
+              // Sign-in endpoints answer 401 for a wrong password or code;
+              // that is never an expired session.
+              !request.path.contains('/auth/');
           if (!canRefresh) {
             handler.next(error);
             return;

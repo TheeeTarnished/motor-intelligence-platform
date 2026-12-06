@@ -1,11 +1,13 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 
 type AuthFormProps = { mode: 'login' | 'register' };
 
-type ApiResponse = { message?: string; error?: string };
+type ApiResponse = { message?: string; error?: string; codeRequired?: boolean; challengeId?: string; email?: string };
+
+type Challenge = { challengeId: string; email: string };
 
 export function AuthForm({ mode }: AuthFormProps) {
   const isRegister = mode === 'register';
@@ -15,12 +17,38 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [code, setCode] = useState('');
 
-  useEffect(() => {
-    if (mode === 'login' && new URLSearchParams(window.location.search).get('registered') === '1') {
-      setNotice('Akun berhasil dibuat. Silakan masuk dengan akun Anda.');
+  async function verify(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    if (!challenge) return;
+    if (!/^\d{6}$/.test(code)) {
+      setError('Masukkan 6 angka kode dari email.');
+      return;
     }
-  }, [mode]);
+    setLoading(true);
+    try {
+      const response = await fetch('/api/auth/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: challenge.challengeId, code }),
+      });
+      const result = await response.json().catch(() => ({})) as ApiResponse;
+      if (!response.ok) {
+        setError(result.message ?? 'Kode salah atau sudah kedaluwarsa.');
+        return;
+      }
+      setChallenge(null);
+      setCode('');
+      setNotice('Login berhasil. Sesi Anda tersimpan dengan aman.');
+    } catch {
+      setError('Tidak dapat terhubung ke layanan. Periksa koneksi lalu coba lagi.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,11 +91,13 @@ export function AuthForm({ mode }: AuthFormProps) {
         return;
       }
 
-      if (isRegister) {
-        window.location.assign('/login?registered=1');
-      } else {
-        setNotice('Login berhasil. Sesi Anda tersimpan dengan aman.');
+      if (result.codeRequired && result.challengeId) {
+        // Both login and register continue with the code the API emailed.
+        setChallenge({ challengeId: result.challengeId, email: result.email ?? email.trim() });
         setPassword('');
+        setNotice(result.message ?? 'Kode 6 angka sudah dikirim ke email Anda.');
+      } else {
+        setError('Respons layanan tidak dikenali. Silakan coba lagi.');
       }
     } catch {
       setError('Tidak dapat terhubung ke layanan. Periksa koneksi lalu coba lagi.');
@@ -103,6 +133,36 @@ export function AuthForm({ mode }: AuthFormProps) {
             {isRegister ? 'Daftar untuk mulai menggunakan Motor Intelligence Platform.' : 'Masuk untuk melanjutkan ke Motor Intelligence Platform.'}
           </p>
 
+          {challenge ? (
+            <form onSubmit={verify} noValidate>
+              <p className="form-description">
+                Masukkan kode 6 angka yang dikirim ke <strong>{challenge.email}</strong>. Kode berlaku 10 menit.
+              </p>
+              <label className="field">
+                <span>Kode dari email</span>
+                <input
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  name="code"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+                  required
+                />
+              </label>
+
+              {error && <p className="form-message error-message" role="alert">{error}</p>}
+              {notice && <p className="form-message success-message" role="status">{notice}</p>}
+
+              <button className="submit-button" type="submit" disabled={loading}>
+                {loading ? 'Mohon tunggu…' : 'Masuk'}
+              </button>
+              <button className="link-button" type="button" disabled={loading} onClick={() => { setChallenge(null); setCode(''); setNotice(''); setError(''); }}>
+                Ganti email atau kirim ulang kode
+              </button>
+            </form>
+          ) : (
           <form onSubmit={submit} noValidate>
             {isRegister && (
               <label className="field">
@@ -149,6 +209,7 @@ export function AuthForm({ mode }: AuthFormProps) {
               {loading ? 'Mohon tunggu…' : isRegister ? 'Buat akun' : 'Masuk'}
             </button>
           </form>
+          )}
 
           <p className="switch-mode">
             {isRegister ? 'Sudah punya akun?' : 'Belum punya akun?'}{' '}

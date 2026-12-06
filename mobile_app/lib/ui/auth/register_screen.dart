@@ -11,9 +11,9 @@ import 'widgets/auth_text_field.dart';
 import 'widgets/password_text_field.dart';
 import 'widgets/terms_and_privacy_checkbox.dart';
 
-/// Registration page. Single step, no OTP and no email verification: the form
-/// posts straight to the NestJS register endpoint, which creates the account
-/// and signs the user in.
+/// Registration page. The API creates the account and emails a 6-digit code;
+/// the user signs in by entering it on the verify-code screen, which proves
+/// the email address is real.
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -71,17 +71,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
     setState(() => _busy = true);
     try {
-      await ref
+      final challenge = await ref
           .read(authProvider.notifier)
           .register(_email.text.trim(), _password.text, _name.text.trim());
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pendaftaran berhasil. Selamat datang!'),
-          backgroundColor: AuthColors.green,
-        ),
-      );
-      context.go('/home');
+      if (mounted) context.go('/verify-code', extra: challenge);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
@@ -208,7 +201,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Buat akun untuk mulai menjaga kesehatan motor Anda.',
+                    'Buat akun untuk mulai menjaga kesehatan motor Anda. '
+                    'Gunakan email aktif: kami kirim kode masuk ke sana.',
                     style: AuthTypography.body,
                   ),
                   const SizedBox(height: 24),

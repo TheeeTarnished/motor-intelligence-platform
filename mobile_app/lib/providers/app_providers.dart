@@ -32,11 +32,20 @@ class AuthController extends AsyncNotifier<UserProfile?> {
   @override
   Future<UserProfile?> build() => _repository.restoreSession();
 
-  Future<void> login(String email, String password) =>
-      _run(() => _repository.login(email, password));
+  /// Password step of sign-in; the session starts in [verifyCode].
+  Future<CodeChallenge> login(String email, String password) =>
+      _repository.login(email, password);
 
-  Future<void> register(String email, String password, String name) =>
-      _run(() => _repository.register(email, password, name));
+  Future<CodeChallenge> register(String email, String password, String name) =>
+      _repository.register(email, password, name);
+
+  Future<CodeChallenge> resendCode(String challengeId) =>
+      _repository.resendCode(challengeId);
+
+  Future<void> verifyCode(String challengeId, String code) =>
+      _run(() => _repository.verifyCode(challengeId, code));
+
+  Future<void> demo() => _run(_repository.demo);
 
   Future<void> updateProfile({required String name, String? phone}) =>
       _run(() => _repository.updateProfile(name: name, phone: phone));

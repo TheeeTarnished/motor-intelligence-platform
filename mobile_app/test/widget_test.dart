@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:motor_intelligence_mobile/data/api_client.dart';
+import 'package:motor_intelligence_mobile/data/auth_repository.dart';
 import 'package:motor_intelligence_mobile/data/models.dart';
 import 'package:motor_intelligence_mobile/data/token_store.dart';
 import 'package:motor_intelligence_mobile/main.dart';
@@ -35,6 +36,53 @@ class _FakeTokenStore implements TokenStore {
   Future<void> clear() async {
     _access = null;
     _refresh = null;
+  }
+}
+
+/// Auth API stand-in: records calls; a code is always rejected so tests
+/// never need the signed-in home screen.
+class _FakeAuthRepository extends AuthRepository {
+  _FakeAuthRepository()
+    : super(ApiClient(tokenStore: _FakeTokenStore()), _FakeTokenStore());
+
+  final calls = <String>[];
+
+  @override
+  Future<UserProfile?> restoreSession() async => null;
+
+  @override
+  Future<CodeChallenge> login(String email, String password) async {
+    calls.add('login $email');
+    return CodeChallenge(
+      challengeId: 'challenge-1',
+      email: email,
+      expiresInSeconds: 600,
+    );
+  }
+
+  @override
+  Future<UserProfile> verifyCode(String challengeId, String code) async {
+    calls.add('verify $challengeId $code');
+    throw const ApiException(
+      'Kode salah atau sudah kedaluwarsa',
+      statusCode: 401,
+    );
+  }
+
+  @override
+  Future<String> forgotPassword(String email) async {
+    calls.add('forgot $email');
+    return 'Jika email terdaftar, kode sudah dikirim.';
+  }
+
+  @override
+  Future<String> resetPassword({
+    required String email,
+    required String code,
+    required String password,
+  }) async {
+    calls.add('reset $email $code $password');
+    return 'Kata sandi sudah diganti.';
   }
 }
 
@@ -191,11 +239,15 @@ void main() {
   /// Boots the app with no stored session so it lands on the login screen.
   /// Uses bounded pumps instead of pumpAndSettle: the login carousel runs a
   /// periodic timer that would keep pumpAndSettle busy forever.
-  Future<void> pumpSignedOutApp(WidgetTester tester) async {
+  Future<void> pumpSignedOutApp(
+    WidgetTester tester, {
+    AuthRepository? auth,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           tokenStoreProvider.overrideWithValue(_FakeTokenStore()),
+          if (auth != null) authRepositoryProvider.overrideWithValue(auth),
         ],
         child: const MotorIntelligenceApp(),
       ),
@@ -286,8 +338,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Daftar Akun Baru'), findsOneWidget);
-    expect(find.text('Buat akun untuk mulai menjaga kesehatan motor Anda.'),
-        findsOneWidget);
+    expect(
+      find.textContaining('Buat akun untuk mulai menjaga kesehatan motor Anda.'),
+      findsOneWidget,
+    );
     expect(find.byType(TextFormField), findsNWidgets(4));
 
     await tester.tap(find.byTooltip('Kembali ke halaman masuk'));
@@ -332,7 +386,7 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('register screen has no OTP or email verification step',
+  testWidgets('register asks for an active email and has no code field yet',
       (tester) async {
     usePhoneSize(tester);
     await pumpSignedOutApp(tester);
@@ -343,13 +397,78 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Daftar Akun Baru'));
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('email aktif'), findsOneWidget);
+    expect(find.text('Kode 6 angka'), findsNothing);
     expect(find.textContaining('OTP'), findsNothing);
-    expect(find.textContaining('erifikasi'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Buat Akun'), findsOneWidget);
     expect(
       find.textContaining('Sudah punya akun?', findRichText: true),
       findsOneWidget,
     );
+
+    await unmountApp(tester);
+  });
+
+  testWidgets('login sends the user to the code screen and submits the code',
+      (tester) async {
+    usePhoneSize(tester);
+    final auth = _FakeAuthRepository();
+    await pumpSignedOutApp(tester, auth: auth);
+
+    await tester.enterText(find.byType(TextFormField).first, 'budi@mail.com');
+    await tester.enterText(find.byType(TextFormField).last, 'rahasia123');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Masuk'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
+    await tester.pumpAndSettle();
+
+    expect(auth.calls, ['login budi@mail.com']);
+    expect(find.text('Cek Email Anda'), findsOneWidget);
+    expect(find.textContaining('budi@mail.com', findRichText: true), findsOneWidget);
+    expect(find.text('Kirim ulang kode dalam 60 detik'), findsOneWidget);
+
+    // Typing the sixth digit submits; a wrong code keeps the user here.
+    await tester.enterText(find.byType(TextFormField), '12345a6');
+    await tester.pumpAndSettle();
+    expect(auth.calls.last, 'verify challenge-1 123456');
+    expect(find.text('Kode salah atau sudah kedaluwarsa'), findsOneWidget);
+    expect(find.text('Cek Email Anda'), findsOneWidget);
+
+    await unmountApp(tester);
+  });
+
+  testWidgets('forgot password sends a code, then saves the new password',
+      (tester) async {
+    usePhoneSize(tester);
+    final auth = _FakeAuthRepository();
+    await pumpSignedOutApp(tester, auth: auth);
+
+    await tester.enterText(find.byType(TextFormField).first, 'budi@mail.com');
+    await tester.ensureVisible(find.text('Lupa kata sandi?'));
+    await tester.tap(find.text('Lupa kata sandi?'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lupa Kata Sandi'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'budi@mail.com'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Kirim Kode'));
+    await tester.pumpAndSettle();
+    expect(auth.calls, ['forgot budi@mail.com']);
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '654321');
+    await tester.enterText(fields.at(1), 'sandiBaru456');
+    await tester.enterText(fields.at(2), 'beda12345');
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Simpan Kata Sandi Baru'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan Kata Sandi Baru'));
+    await tester.pump();
+    expect(find.text('Konfirmasi kata sandi tidak sama'), findsOneWidget);
+
+    await tester.enterText(fields.at(2), 'sandiBaru456');
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan Kata Sandi Baru'));
+    await tester.pumpAndSettle();
+    expect(auth.calls.last, 'reset budi@mail.com 654321 sandiBaru456');
+    expect(find.text('Jaga Motor Anda'), findsOneWidget);
 
     await unmountApp(tester);
   });

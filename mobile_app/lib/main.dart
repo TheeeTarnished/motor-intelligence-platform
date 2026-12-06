@@ -5,8 +5,11 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'providers/app_providers.dart';
 import 'ui/app_screens.dart';
+import 'data/auth_repository.dart';
+import 'ui/auth/forgot_password_screen.dart';
 import 'ui/auth/login_screen.dart';
 import 'ui/auth/register_screen.dart';
+import 'ui/auth/verify_code_screen.dart';
 import 'ui/component_screens.dart';
 import 'ui/diagnostic_screens.dart';
 import 'ui/maintenance_screens.dart';
@@ -19,6 +22,13 @@ void main() async {
   } catch (_) {}
   runApp(const ProviderScope(child: MotorIntelligenceApp()));
 }
+
+const _publicRoutes = {
+  '/login',
+  '/register',
+  '/verify-code',
+  '/forgot-password',
+};
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
@@ -35,6 +45,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/verify-code',
+        // The challenge only lives in memory; without it (e.g. after a
+        // restart) the user starts again from the login form.
+        redirect: (context, state) =>
+            state.extra is CodeChallenge ? null : '/login',
+        builder: (context, state) =>
+            VerifyCodeScreen(challenge: state.extra! as CodeChallenge),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => ForgotPasswordScreen(
+          initialEmail: state.extra is String ? state.extra! as String : null,
+        ),
       ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
       GoRoute(
@@ -158,15 +183,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     final location = router.state.matchedLocation;
     // Handle data, null, and error states alike: a failed session restore must
     // land on the sign-in screen instead of spinning forever on /loading.
-    // /login and /register are public routes: signed-out users may stay there
-    // (a failed sign-in must not bounce the user off the form).
+    // Sign-in screens are public: signed-out users may stay there (a failed
+    // sign-in must not bounce the user off the form).
     if (!signedIn) {
-      if (location != '/login' && location != '/register') {
-        router.go('/login');
-      }
-    } else if (location == '/login' ||
-        location == '/register' ||
-        location == '/loading') {
+      if (!_publicRoutes.contains(location)) router.go('/login');
+    } else if (_publicRoutes.contains(location) || location == '/loading') {
       router.go('/home');
     }
   });
