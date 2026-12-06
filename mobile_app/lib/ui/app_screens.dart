@@ -10,6 +10,7 @@ import '../providers/app_providers.dart';
 import 'common.dart';
 import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
 import 'motor_dashboard.dart' show AppBottomNav;
+import 'user_avatar.dart';
 
 final _currency = NumberFormat.currency(
   locale: 'id_ID',
@@ -44,6 +45,11 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
   String? _category;
   String? _model;
   String _usageProfile = 'normal';
+  /// fuelSystem / frontBrakeType / rearBrakeType; null = "Belum tahu".
+  final Map<String, String?> _facts = {for (final fact in ModelSpecs.factKeys) fact: null};
+  /// What the spec table fixes for the chosen model and year; those facts are shown read-only.
+  ModelSpecs? _specs;
+  int _specsRequest = 0;
   bool _busy = false;
   bool _loading = false;
 
@@ -63,6 +69,9 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
       _model = motor.model;
       _category = motor.category;
       _usageProfile = motor.usageProfile;
+      _facts['fuelSystem'] = motor.fuelSystem;
+      _facts['frontBrakeType'] = motor.frontBrakeType;
+      _facts['rearBrakeType'] = motor.rearBrakeType;
       _year.text = motor.productionYear?.toString() ?? '';
       _variant.text = motor.variant ?? '';
       _odometer.text = motor.odometerKm?.toString() ?? '';
@@ -71,6 +80,32 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+    _refreshSpecs();
+  }
+
+  /// Looks up the facts fixed for the chosen model and year. Facts fixed by the previous choice are
+  /// cleared first, so a changed model never keeps a value that belonged to another model.
+  Future<void> _refreshSpecs() async {
+    final request = ++_specsRequest;
+    final brand = _brand, model = _model;
+    ModelSpecs? specs;
+    if (brand != null && model != null) {
+      try {
+        specs = await ref
+            .read(motorRepositoryProvider)
+            .modelSpecs(brand, model, int.tryParse(_year.text.trim()));
+      } catch (_) {
+        specs = null; // Offline: the fields stay editable and the API still applies the table on save.
+      }
+    }
+    if (!mounted || request != _specsRequest) return;
+    setState(() {
+      for (final fact in ModelSpecs.factKeys) {
+        if (_specs?[fact] != null) _facts[fact] = null;
+        if (specs?[fact] != null) _facts[fact] = specs![fact];
+      }
+      _specs = specs;
+    });
   }
 
   @override
@@ -117,6 +152,9 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
       if (_variant.text.trim().isNotEmpty) 'variant': _variant.text.trim(),
       if (odometer != null) 'currentOdometer': odometer,
       'usageProfile': _usageProfile,
+      // Unknown facts are left out on create so the API can fill what its data states.
+      for (final fact in _facts.entries)
+        if (!creating || fact.value != null) fact.key: fact.value,
     };
     try {
       final repo = ref.read(motorRepositoryProvider);
@@ -161,6 +199,78 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
     return models;
   }
 
+  /// Year picker limited to the years the chosen model was sold (modelYears). Models outside the
+  /// catalog (saved before it changed) keep the free year field.
+  Widget _yearField() {
+    final currentYear = DateTime.now().year;
+    final years = yearsFor(_brand, _model);
+    if (years == null) {
+      return TextFormField(
+        controller: _year,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'Tahun produksi'),
+        validator: _yearValidator,
+      );
+    }
+    final saved = int.tryParse(_year.text.trim());
+    final valid = saved != null && years.allows(saved, currentYear);
+    return DropdownButtonFormField<int>(
+      key: ValueKey('year-$_brand-$_model'),
+      value: valid ? saved : null,
+      isExpanded: true,
+      menuMaxHeight: 320,
+      // A saved year outside the model's years is flagged as soon as the form opens.
+      autovalidateMode: saved != null && !valid ? AutovalidateMode.always : AutovalidateMode.disabled,
+      decoration: InputDecoration(
+        labelText: 'Tahun produksi',
+        helperText: '$_brand $_model ${years.describe()}.',
+        helperMaxLines: 2,
+      ),
+      items: [
+        for (final y in years.years(currentYear))
+          DropdownMenuItem(value: y, child: Text('$y')),
+      ],
+      onChanged: (value) {
+        setState(() => _year.text = value?.toString() ?? '');
+        _refreshSpecs();
+      },
+      validator: (value) {
+        if (value != null) return null;
+        if (saved != null) {
+          return 'Tahun $saved tidak sesuai: $_brand $_model ${years.describe()}. Pilih tahun yang benar.';
+        }
+        return 'Wajib diisi';
+      },
+    );
+  }
+
+  /// A fact the spec table fixes is shown read-only; otherwise the user picks it (with the reason, if known).
+  Widget _factField(String fact, String label, Map<String, String> options) {
+    final fixed = _specs?[fact];
+    if (fixed != null) {
+      return InputDecorator(
+        key: ValueKey('fixed-$fact'),
+        decoration: InputDecoration(
+          labelText: label,
+          helperText: 'Sesuai data pabrikan',
+          helperMaxLines: 2,
+          suffixIcon: const Icon(Icons.lock_outline, size: 18),
+          enabled: false,
+        ),
+        child: Text(options[fixed] ?? fixed),
+      );
+    }
+    return _optionalChoice(
+      // Rebuilt per model and year so a value cleared by a model change is shown cleared.
+      key: ValueKey('choice-$fact-$_brand-$_model-${_year.text}'),
+      label: label,
+      value: _facts[fact],
+      options: options,
+      helper: _specs?.notes[fact],
+      onChanged: (value) => setState(() => _facts[fact] = value),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final brands = _availableBrands();
@@ -189,10 +299,13 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                           ),
                         )
                         .toList(),
-                    onChanged: (value) => setState(() {
-                      _brand = value;
-                      _model = null;
-                    }),
+                    onChanged: (value) {
+                      setState(() {
+                        _brand = value;
+                        _model = null;
+                      });
+                      _refreshSpecs();
+                    },
                     validator: _required,
                   ),
                   const SizedBox(height: 14),
@@ -214,17 +327,20 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                           ),
                         )
                         .toList(),
-                    onChanged: (value) => setState(() {
-                      _category = value;
-                      if (_brand != null && _category != null) {
-                        final allowed =
-                            motorModelsByBrandAndCategory[_brand!]?[_category!] ??
-                            const <String>[];
-                        if (_model != null && !allowed.contains(_model)) {
-                          _model = null;
+                    onChanged: (value) {
+                      setState(() {
+                        _category = value;
+                        if (_brand != null && _category != null) {
+                          final allowed =
+                              motorModelsByBrandAndCategory[_brand!]?[_category!] ??
+                              const <String>[];
+                          if (_model != null && !allowed.contains(_model)) {
+                            _model = null;
+                          }
                         }
-                      }
-                    }),
+                      });
+                      _refreshSpecs();
+                    },
                     validator: widget.id == null ? _required : null,
                   ),
                   const SizedBox(height: 14),
@@ -250,18 +366,21 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                         .toList(),
                     onChanged: _brand == null || _category == null
                         ? null
-                        : (value) => setState(() => _model = value),
+                        : (value) {
+                            setState(() {
+                              _model = value;
+                              final years = yearsFor(_brand, value);
+                              final year = int.tryParse(_year.text.trim());
+                              if (years != null && year != null && !years.allows(year, DateTime.now().year)) {
+                                _year.clear();
+                              }
+                            });
+                            _refreshSpecs();
+                          },
                     validator: _required,
                   ),
                   const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _year,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Tahun produksi',
-                    ),
-                    validator: _yearValidator,
-                  ),
+                  _yearField(),
                   const SizedBox(height: 14),
                   TextFormField(
                     controller: _variant,
@@ -279,13 +398,24 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
                     validator: _nonNegative,
                   ),
                   const SizedBox(height: 14),
+                  _factField('fuelSystem', 'Sistem bahan bakar', fuelSystemLabels),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _factField('frontBrakeType', 'Rem depan', brakeTypeLabels)),
+                      const SizedBox(width: 12),
+                      Expanded(child: _factField('rearBrakeType', 'Rem belakang', brakeTypeLabels)),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
                     value: _usageProfile,
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Profil pemakaian',
                       helperText:
-                          'Hanya mengubah jadwal bila manual punya aturan pemakaian berat yang sesuai.',
+                          'Pemakaian berat memakai batas bawah interval servis.',
                       helperMaxLines: 2,
                     ),
                     items: usageProfileLabels.entries
@@ -312,6 +442,27 @@ class _MotorcycleFormScreenState extends ConsumerState<MotorcycleFormScreen> {
     );
   }
 }
+
+/// Optional dropdown with a "Belum tahu" choice (null): unknown facts are never guessed.
+Widget _optionalChoice({
+  Key? key,
+  required String label,
+  required String? value,
+  required Map<String, String> options,
+  required ValueChanged<String?> onChanged,
+  String? helper,
+}) => DropdownButtonFormField<String?>(
+  key: key,
+  value: options.containsKey(value) ? value : null,
+  isExpanded: true,
+  decoration: InputDecoration(labelText: label, helperText: helper, helperMaxLines: 2),
+  items: [
+    const DropdownMenuItem<String?>(value: null, child: Text('Belum tahu')),
+    for (final entry in options.entries)
+      DropdownMenuItem<String?>(value: entry.key, child: Text(entry.value)),
+  ],
+  onChanged: onChanged,
+);
 
 String? _required(String? value) =>
     value == null || value.trim().isEmpty ? 'Wajib diisi' : null;
@@ -907,7 +1058,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const CircleAvatar(radius: 36, child: Icon(Icons.person, size: 38)),
+          Center(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => onProfilePhotoTap(context, ref),
+                  child: const UserAvatar(radius: 48),
+                ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: IconButton.filled(
+                    tooltip: 'Foto profil',
+                    onPressed: () => onProfilePhotoTap(context, ref),
+                    icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 20),
           Text('Informasi akun', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 14),

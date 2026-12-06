@@ -8,6 +8,8 @@ class ComponentQuery {
   @IsOptional() @IsString() category?: string;
   @IsOptional() @IsString() driveType?: string;
   @IsOptional() @IsString() coolingType?: string;
+  /** matic | manual_non_clutch | manual_clutch: hides parts that do not exist on that kind of motorcycle. */
+  @IsOptional() @IsString() vehicleCategory?: string;
 }
 
 @Controller('components')

@@ -3,12 +3,12 @@ import { AiService } from '../ai/ai.service';
 import { createAiProvider } from '../ai/ai.module';
 import { ClaudeAiProvider, toAction } from '../ai/claude-ai.provider';
 import { UnconfiguredAiProvider } from '../ai/unconfigured-ai.provider';
-import { BASIC_QUESTIONS } from './basic-questions';
+import { BASIC_QUESTIONS, CLUTCH_LEVER_QUESTION } from './basic-questions';
 import { answerWeight, basicScoring, combinedPercent, symptomScore, verdictFor } from './scoring';
 
 describe('diagnostic scoring', () => {
   it('has a weight entry (number or null) for every option of every choice question', () => {
-    for (const question of BASIC_QUESTIONS.filter((q) => q.questionType === 'single_choice')) {
+    for (const question of [...BASIC_QUESTIONS, CLUTCH_LEVER_QUESTION].filter((q) => q.questionType === 'single_choice')) {
       const { weights } = basicScoring(question.component, question.sequence);
       for (const option of question.options) {
         expect({ q: `${question.component}#${question.sequence}`, option, defined: option in weights })

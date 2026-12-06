@@ -18,6 +18,23 @@ class MotorRepository {
         _object(await _api.patch('/users/me', data: values)),
       );
 
+  /// Profile photo bytes, or null when the user has none (404).
+  Future<Uint8List?> avatarBytes() async {
+    try {
+      return await _bytes('/users/me/avatar');
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> uploadAvatar(Uint8List bytes, String fileName) async => _api.dio.put<dynamic>(
+    '/users/me/avatar',
+    data: FormData.fromMap({'photo': MultipartFile.fromBytes(bytes, filename: fileName)}),
+  );
+
+  Future<void> deleteAvatar() async => _api.delete('/users/me/avatar');
+
   Future<List<Motorcycle>> motorcycles() async =>
       _list(await _api.get('/motorcycles'))
           .map((item) => Motorcycle.fromJson(_object(item)))
@@ -26,6 +43,12 @@ class MotorRepository {
   Future<Motorcycle> motorcycle(String id) async => Motorcycle.fromJson(
     _object(await _api.get('/motorcycles/${_segment(id)}')),
   );
+
+  Future<ModelSpecs> modelSpecs(String brand, String model, int? year) async =>
+      ModelSpecs.fromJson(_object(await _api.get(
+        '/motorcycles/specs',
+        queryParameters: {'brand': brand, 'model': model, if (year != null) 'year': year},
+      )));
 
   Future<Motorcycle> createMotorcycle(Map<String, dynamic> values) async =>
       Motorcycle.fromJson(
@@ -91,6 +114,18 @@ class MotorRepository {
       ScheduleOverview.fromJson(
         await _api.get('/motorcycles/${_segment(id)}/schedules'),
       );
+
+  Future<ComponentStatusOverview> componentStatus(String id) async =>
+      ComponentStatusOverview.fromJson(
+        _object(await _api.get('/motorcycles/${_segment(id)}/components/status')),
+      );
+
+  Future<List<ComponentHistoryEntry>> componentHistory(String motorcycleId, String componentId) async =>
+      _maps(_object(await _api.get(
+        '/motorcycles/${_segment(motorcycleId)}/components/${_segment(componentId)}/history',
+      ))['entries'])
+          .map(ComponentHistoryEntry.fromJson)
+          .toList();
 
   Future<CostSummary> costSummary(String id) async => CostSummary.fromJson(
     _object(await _api.get('/motorcycles/${_segment(id)}/maintenance-costs')),
@@ -263,6 +298,10 @@ class MotorRepository {
   Future<Map<String, dynamic>> diagnosticResult(String id) async =>
       _object(await _api.get('/diagnostics/sessions/${_segment(id)}/result'));
 
+  /// "Simpan hasil": only saved results count for the component condition.
+  Future<void> saveDiagnostic(String sessionId) async =>
+      _api.post('/diagnostics/sessions/${_segment(sessionId)}/save');
+
   Future<List<Map<String, dynamic>>> diagnosticHistory() async =>
       _list(await _api.get('/diagnostics/history')).map(_object).toList();
 
@@ -273,6 +312,9 @@ class MotorRepository {
       return value.map((key, value) => MapEntry(key.toString(), value));
     return <String, dynamic>{};
   }
+
+  static List<Map<String, dynamic>> _maps(dynamic value) =>
+      value is List ? value.whereType<Map>().map(_object).toList() : const [];
 
   static List<dynamic> _list(dynamic value) {
     if (value is List) return value;

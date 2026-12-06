@@ -93,7 +93,7 @@ class _DiagnosticInterviewScreenState
       final next = _initialQuestion(refreshed);
       if (_isCompleted(refreshed)) {
         setState(() => _finished = true);
-        context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+        context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
         return;
       }
       if (next != null) {
@@ -160,7 +160,7 @@ class _DiagnosticInterviewScreenState
       if (!mounted) return;
       if (_isCompleted(response)) {
         setState(() => _finished = true);
-        context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+        context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
         return;
       }
 
@@ -183,7 +183,7 @@ class _DiagnosticInterviewScreenState
         _session = refreshed;
         if (_isCompleted(refreshed)) {
           setState(() => _finished = true);
-          context.go('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
+          context.pushReplacement('/diagnostics/${Uri.encodeComponent(_session.id)}/result');
           return;
         }
         final resumed = _initialQuestion(refreshed);
@@ -255,7 +255,8 @@ class _DiagnosticInterviewScreenState
         ),
       );
     }
-    final total = widget.args.component.questions.length;
+    final basic = _session.questions.where((q) => !q.isFollowUp).length;
+    final total = basic > 0 ? basic : widget.args.component.questions.length;
     final isBaseline = !question.isFollowUp;
     final displayedStep = isBaseline
         ? _step
@@ -385,22 +386,51 @@ class DiagnosticResultScreen extends ConsumerStatefulWidget {
 class _DiagnosticResultScreenState
     extends ConsumerState<DiagnosticResultScreen> {
   late Future<Map<String, dynamic>> _future;
+  /// null while unknown; true once the result counts for the component condition.
+  bool? _saved;
+  bool _saving = false;
+
   @override
   void initState() {
     super.initState();
-    _future = ref.read(motorRepositoryProvider).diagnosticResult(widget.id);
+    _future = _load();
+  }
+
+  Future<Map<String, dynamic>> _load() async {
+    final repo = ref.read(motorRepositoryProvider);
+    final result = await repo.diagnosticResult(widget.id);
+    final session = await repo.diagnosticSession(widget.id).then<DiagnosticSession?>((s) => s, onError: (_) => null);
+    _saved = session?.status == null ? null : session!.status == 'saved';
+    return result;
   }
 
   Future<void> _reload() async {
     setState(() {
-      _future = ref.read(motorRepositoryProvider).diagnosticResult(widget.id);
+      _future = _load();
     });
     await _future;
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(motorRepositoryProvider).saveDiagnostic(widget.id);
+      if (!mounted) return;
+      setState(() => _saved = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Hasil tersimpan. Kondisi komponen sudah diperbarui.')),
+      );
+    } catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'Laporan pemeriksaan',
+    homeFallback: true,
     body: FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snapshot) {
@@ -529,8 +559,34 @@ class _DiagnosticResultScreenState
                 ),
               ),
             const SizedBox(height: 12),
+            if (_saved == false) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                onPressed: _saving ? null : _save,
+                icon: _saving
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.save_outlined),
+                label: const Text('Simpan hasil'),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 6, bottom: 8),
+                child: Text(
+                  'Hasil yang belum disimpan tidak mengubah kondisi komponen.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ),
+            ] else if (_saved == true)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 18),
+                  SizedBox(width: 6),
+                  Text('Tersimpan · dipakai untuk kondisi komponen'),
+                ]),
+              ),
             OutlinedButton.icon(
-              onPressed: () => context.go('/diagnostics/history'),
+              onPressed: () => context.push('/diagnostics/history'),
               icon: const Icon(Icons.history),
               label: const Text('Buka riwayat diagnosis'),
             ),
@@ -680,6 +736,7 @@ class _DiagnosticHistoryScreenState
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'Riwayat diagnosis',
+    homeFallback: true,
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _future,
       builder: (context, snapshot) {

@@ -82,6 +82,21 @@ export const BASIC_ANSWER_WEIGHTS: Record<DiagnosticComponent, Record<number, Ba
     4: W({ Tidak: 0, Ya: 2, 'Belum pernah diperiksa': null }),
     5: W({ 'Kurang dari 6 bulan': 0, '6–12 bulan': 1, 'Lebih dari 1 tahun': 2, 'Tidak ingat': null }, true),
   },
+  cvt: {
+    1: W(YN2),
+    2: W(YN3),
+    3: W({ 'Tidak ada': 0, 'Kretek atau pletak': 2, Mendengung: 2, 'Bunyi lainnya': 1 }),
+    4: W(YN2),
+    5: W({ 'Kurang dari 6 bulan': 0, '6–12 bulan': 1, 'Lebih dari 1 tahun': 2, 'Tidak ingat': null }, true),
+  },
+  clutch: {
+    1: W(YN3),
+    2: W(YN3),
+    3: W(YN2),
+    // Bebek: burnt smell. Kopling: clutch lever feel (CLUTCH_LEVER_QUESTION). One table covers both option sets.
+    4: W({ Tidak: 0, Ya: 2, 'Tidak tahu': null, Normal: 0, 'Berat atau keras': 2, 'Seret atau tersendat': 2, 'Terlalu longgar': 1 }),
+    5: W({ 'Kurang dari 6 bulan': 0, '6–12 bulan': 1, 'Lebih dari 1 tahun': 2, 'Tidak ingat': null }, true),
+  },
 };
 
 /** Stored per question in DiagnosticQuestion.scoringJson so a result can always be re-derived. */

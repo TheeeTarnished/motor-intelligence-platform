@@ -7,6 +7,8 @@ import 'package:motor_intelligence_mobile/data/models.dart';
 import 'package:motor_intelligence_mobile/data/motor_repository.dart';
 import 'package:motor_intelligence_mobile/data/token_store.dart';
 import 'package:motor_intelligence_mobile/providers/app_providers.dart';
+import 'package:motor_intelligence_mobile/ui/component_screens.dart';
+import 'package:motor_intelligence_mobile/ui/maintenance_screens.dart';
 import 'package:motor_intelligence_mobile/ui/motor_dashboard.dart';
 
 class _NoTokens implements TokenStore {
@@ -20,26 +22,66 @@ class _NoTokens implements TokenStore {
   Future<void> clear() async {}
 }
 
-const _motor = Motorcycle(id: 'm1', brand: 'Honda', model: 'PCX 160', productionYear: 2023, odometerKm: 18350, usageProfile: 'flood');
+const _motor = Motorcycle(id: 'm1', brand: 'Honda', model: 'Vario 125', category: 'matic', productionYear: 2023, odometerKm: 12500);
+
+Map<String, dynamic> _item(String ruleId, String compId, String code, String name, String group, String task, String label, String status,
+        {int? kmMin, int? kmMax, int? remaining, Map<String, dynamic>? last}) => {
+      'ruleId': ruleId, 'componentId': compId, 'task': task, 'taskLabel': label, 'status': status, 'dueStatus': status,
+      'component': {'id': compId, 'code': code, 'name': name, 'group': group, 'description': 'Fungsi $name.'},
+      'interval': {'kmMin': kmMin, 'kmMax': kmMax}, 'remainingKm': remaining, 'signs': 'Tanda $name',
+      'dueOdometer': last == null || kmMin == null ? null : (last['odometerValue'] as int) + kmMin,
+      'overdueOdometer': last == null || kmMax == null ? null : (last['odometerValue'] as int) + kmMax,
+      'lastService': last,
+      'source': {'reference': 'Panduan Servis Motor Matic', 'version': '2026-12-04', 'note': 'Tingkat 1'},
+    };
 
 final _schedules = ScheduleOverview.fromJson({
-  'reliable': true,
-  'usageProfile': 'flood',
+  'reliable': true, 'coverage': 'covered', 'category': 'matic', 'coolingType': 'liquid',
+  'source': {'reference': 'Panduan Servis Motor Matic', 'version': '2026-12-04'},
   'schedules': [
-    {
-      'id': 's1', 'ruleId': 'r1', 'dueStatus': 'overdue', 'dueOdometer': 16000, 'conditionPercent': 0, 'remainingKm': -2350,
-      'usageCondition': 'flood', 'usageProfileApplied': true,
-      'source': {'reference': 'Buku Pedoman Pemilik PCX 160', 'version': '2023', 'note': 'Tabel perawatan berkala'},
-      'rule': {'id': 'r1', 'componentId': 'c1', 'component': {'id': 'c1', 'code': 'engine-oil', 'name': 'Oli mesin'}},
-      'lastRecord': {'performedAt': '2026-06-01T00:00:00.000Z', 'odometerValue': 12000},
-    },
-    {
-      'id': 's2', 'ruleId': 'r2', 'dueStatus': 'unknown',
-      'source': {'reference': 'Buku Pedoman Pemilik PCX 160', 'version': '2023'},
-      'rule': {'id': 'r2', 'componentId': 'c2', 'component': {'id': 'c2', 'code': 'brakes', 'name': 'Sistem rem'}},
-    },
+    _item('r-oil', 'c-oil', 'engine-oil', 'Oli mesin', 'Mesin', 'replace', 'Ganti', 'overdue', kmMin: 2000, kmMax: 4000, remaining: -500,
+        last: {'recordId': 'rec1', 'performedAt': '2026-06-01T00:00:00.000Z', 'odometerValue': 8000}),
+    _item('r-gear', 'c-gear', 'final-drive-oil', 'Oli gardan', 'CVT & transmisi', 'replace', 'Ganti', 'due', kmMin: 8000, kmMax: 10000, remaining: 1500,
+        last: {'recordId': 'rec0', 'performedAt': '2026-01-01T00:00:00.000Z', 'odometerValue': 4000}),
+    _item('r-belt', 'c-belt', 'v-belt', 'V-belt', 'CVT & transmisi', 'replace', 'Ganti', 'upcoming', kmMin: 20000, kmMax: 25000, remaining: 11500,
+        last: {'recordId': 'rec0', 'performedAt': '2026-01-01T00:00:00.000Z', 'odometerValue': 4000}),
+    _item('r-cool', 'c-cool', 'cooling-system', 'Air radiator (coolant)', 'Pendingin', 'replace', 'Ganti', 'unknown', kmMin: 20000, kmMax: 24000),
   ],
+  'symptomChecks': [_item('r-seal', 'c-seal', 'seals', 'Seal-seal', 'Roda & suspensi', 'replace', 'Ganti', 'none')..remove('status')..remove('dueStatus')],
+  'notes': [],
 });
+
+final _notCovered = ScheduleOverview.fromJson({
+  'reliable': false, 'coverage': 'category_without_data', 'category': 'manual_clutch',
+  'message': 'Data perawatan untuk motor kopling belum tersedia, jadi jadwal servis belum dapat dihitung.', 'schedules': [],
+});
+
+Map<String, dynamic> _status(String id, String code, String name, String group, String status, String label, int? priority,
+        {int? condition, int? interval, int? remainingKm, String? nextTask, String? recommendation, Map<String, dynamic>? inspection, bool diagnosable = false}) => {
+      'componentId': id, 'code': code, 'name': name, 'group': group, 'description': 'Fungsi $name.',
+      'status': status, 'statusLabel': label, 'priority': priority, 'reasons': const <String>[],
+      'conditionPercent': condition, 'conditionBasis': condition == null ? null : 'inspeksi 2026-12-01 di 12.000 km: skor gejala 58%',
+      'intervalPercent': interval, 'remainingKm': remainingKm,
+      'nextTask': nextTask == null ? null : {'task': nextTask, 'label': 'Ganti', 'status': 'overdue'},
+      'recommendation': recommendation, 'inspection': inspection, 'diagnosable': diagnosable, 'signs': 'Tanda $name',
+      'schedules': [
+        if (interval != null) {'taskLabel': 'Ganti', 'interval': {'kmMin': 2000, 'kmMax': 4000}, 'source': {'reference': 'Panduan Servis Motor Matic', 'version': '2026-12-04'}},
+      ],
+    };
+
+final _componentStatus = {
+  'reliable': true, 'currentOdometer': 12500,
+  'components': [
+    _status('c-brake', 'brakes', 'Sistem rem', 'Rem', 'replace', 'Perlu Diganti', 1, condition: 25, diagnosable: true,
+        recommendation: 'Segera periksakan sistem rem ke bengkel.',
+        inspection: {'sessionId': 'd1', 'completedAt': '2026-12-01T08:00:00.000Z', 'odometerValue': 12000, 'symptomPercent': 25,
+          'possibleSymptoms': [{'name': 'Pengereman kurang pakem', 'evidence': ['Dari jawaban Anda: Ya']}]}),
+    _status('c-oil', 'engine-oil', 'Oli mesin', 'Mesin', 'overdue', 'Terlambat Servis', 2, interval: 0, remainingKm: -500, nextTask: 'replace',
+        recommendation: 'Jadwal ganti oli mesin sudah terlewat.', diagnosable: true),
+    _status('c-belt', 'v-belt', 'V-belt', 'CVT & transmisi', 'good', 'Baik', null, interval: 46, remainingKm: 11500),
+    _status('c-seal', 'seals', 'Seal-seal', 'Roda & suspensi', 'as_needed', 'Saat ada gejala', null),
+  ],
+};
 
 class _FakeRepo extends MotorRepository {
   _FakeRepo(this.overview) : super(ApiClient(tokenStore: _NoTokens()));
@@ -69,6 +111,20 @@ class _FakeRepo extends MotorRepository {
   });
   @override
   Future<List<ShareLink>> shareLinks(String id) async => const [];
+  @override
+  Future<List<MaintenanceRecord>> maintenanceRecords(String id) async => [
+    MaintenanceRecord.fromJson({
+      'id': 'rec1', 'type': 'replacement', 'performedAt': '2026-06-01T00:00:00.000Z', 'odometerValue': 8000, 'cost': '85000',
+      'items': [{'componentId': 'c-oil', 'task': 'replace', 'itemName': 'Ganti oli mesin', 'action': 'replace'}],
+    }),
+  ];
+  @override
+  Future<ComponentStatusOverview> componentStatus(String id) async => ComponentStatusOverview.fromJson(_componentStatus);
+  @override
+  Future<List<ComponentHistoryEntry>> componentHistory(String motorcycleId, String componentId) async => [
+    ComponentHistoryEntry.fromJson({'kind': 'service', 'id': 'rec1', 'date': '2026-06-01T00:00:00.000Z', 'odometerValue': 8000, 'title': 'Ganti oli mesin', 'cost': '85000'}),
+    ComponentHistoryEntry.fromJson({'kind': 'inspection', 'id': 'd1', 'date': '2026-05-01T00:00:00.000Z', 'odometerValue': 7000, 'symptomPercent': 58, 'verdictLabel': 'Masih bisa dipakai, tapi sudah layak diganti'}),
+  ];
   @override
   Future<List<DiagnosticCatalogComponent>> diagnosticComponents({String? driveType, String? coolingType}) async => const [
     DiagnosticCatalogComponent(id: 'c1', code: 'engine-oil', name: 'Oli mesin', category: 'engine'),
@@ -105,35 +161,99 @@ Future<void> _pump(WidgetTester tester, Widget screen, {ScheduleOverview? overvi
 }
 
 void main() {
-  testWidgets('home shows score, component summary, and recommendation from real data', (tester) async {
+  testWidgets('home shows only components that need attention, in priority order, with their basis', (tester) async {
     await _pump(tester, const HomeScreen());
     expect(find.text('Halo, Pengendara'), findsOneWidget);
-    expect(find.text('Kondisi Motor'), findsOneWidget);
-    // Average of known components: oil 0% (overdue schedule) and brakes 62% (diagnosis) -> 31.
-    expect(find.textContaining('31/100', findRichText: true), findsOneWidget);
-    expect(find.text('PERLU PERHATIAN'), findsOneWidget);
+    expect(find.textContaining('/100', findRichText: true), findsNothing);
     expect(find.text('Ringkasan Komponen'), findsOneWidget);
+    expect(find.text('Sistem rem'), findsOneWidget);
     expect(find.text('Perlu Diganti'), findsOneWidget);
-    expect(find.text('Perlu Diperiksa'), findsOneWidget);
-    expect(find.text('Belum dinilai'), findsOneWidget);
-    expect(find.text('Rantai dan gear'), findsNothing); // belt/unknown drive: no chain
-    expect(find.textContaining('Ganti/periksa oli mesin'), findsOneWidget);
+    expect(find.text('Terlambat Servis'), findsOneWidget);
+    expect(find.text('V-belt'), findsNothing);
+    expect(tester.getTopLeft(find.text('Sistem rem')).dy, lessThan(tester.getTopLeft(find.text('Oli mesin')).dy));
+    expect(find.text('kondisi'), findsOneWidget);
+    expect(find.text('sisa interval'), findsOneWidget);
+    expect(find.text('Lihat Semua Komponen'), findsOneWidget);
+    expect(find.textContaining('Segera periksakan sistem rem'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('motor detail shows component grid with statuses and feature menu', (tester) async {
+  testWidgets('motor detail shows identity, category, cooling, summary and menus', (tester) async {
     await _pump(tester, const MotorcycleDetailScreen(id: 'm1'));
-    expect(find.text('Komponen Motor'), findsOneWidget);
-    expect(find.text('62%'), findsOneWidget);
-    expect(find.text('Perlu Diperiksa'), findsOneWidget);
+    expect(find.text('Matic'), findsOneWidget);
+    expect(find.text('Pendingin cair'), findsOneWidget);
+    expect(find.text('Ringkasan Perawatan'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Bagikan riwayat servis'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Checklist mingguan'), findsOneWidget);
-    expect(find.text('Biaya perawatan'), findsOneWidget);
+    expect(find.text('Jadwal servis'), findsOneWidget);
+    expect(find.text('Komponen'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('motor kopling without data says the schedule cannot be computed', (tester) async {
+    await _pump(tester, const ServiceScheduleScreen(id: 'm1'), overview: _notCovered);
+    expect(find.text('Jadwal servis belum dapat dihitung'), findsOneWidget);
+    expect(find.textContaining('motor kopling'), findsOneWidget);
+  });
+
+  testWidgets('schedule screen groups overdue, due, upcoming, needs-data and symptoms with their basis', (tester) async {
+    await _pump(tester, const ServiceScheduleScreen(id: 'm1'));
+    expect(find.text('Terlewat (1)'), findsOneWidget);
+    expect(find.text('Jatuh tempo (1)'), findsOneWidget);
+    expect(find.text('Berikutnya (1)'), findsOneWidget);
+    expect(find.text('Perlu data servis terakhir (1)'), findsOneWidget);
+    expect(find.textContaining('Tiap 2.000–4.000 km'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Sumber: Panduan Servis Motor Matic'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Cek saat ada gejala'), findsOneWidget);
+    expect(find.text('Seal-seal'), findsOneWidget);
+  });
+
+  testWidgets('all components: attention first, then groups, numbers labelled condition or interval', (tester) async {
+    await _pump(tester, const ComponentsScreen(id: 'm1'));
+    expect(find.text('Perlu perhatian'), findsOneWidget);
+    expect(find.text('CVT & transmisi'), findsOneWidget);
+    expect(find.text('V-belt'), findsOneWidget);
+    expect(find.text('Saat ada gejala'), findsOneWidget);
+    expect(find.textContaining('kondisi', findRichText: true), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('component detail shows condition with its basis, AI inspection, recommendation and actions', (tester) async {
+    await _pump(tester, const ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c-brake'));
+    expect(find.text('Detail Komponen'), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.textContaining('skor gejala 58%'), findsOneWidget);
+    expect(find.text('AI Inspeksi'), findsOneWidget);
+    expect(find.textContaining('Dari jawaban Anda: Ya'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Lihat Riwayat'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Catat Servis'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('component detail offers replacement and shows the interval left without calling it condition', (tester) async {
+    await _pump(tester, const ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c-oil'));
+    expect(find.text('Belum diperiksa'), findsOneWidget);
+    expect(find.textContaining('Lewat 500 km'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Catat Penggantian'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Catat Penggantian'), findsOneWidget);
+  });
+
+  testWidgets('component history lists services and saved inspections', (tester) async {
+    await _pump(tester, const ComponentHistoryScreen(motorcycleId: 'm1', componentId: 'c-oil'));
+    expect(find.text('Ganti oli mesin'), findsOneWidget);
+    expect(find.textContaining('Inspeksi AI'), findsOneWidget);
+    expect(find.textContaining('Skor gejala 58%'), findsOneWidget);
+  });
+
+  testWidgets('record service lists tasks and preselects the one asked for', (tester) async {
+    await _pump(tester, const RecordServiceScreen(motorcycleId: 'm1', componentId: 'c-oil', task: 'replace'));
+    expect(find.text('Catat Servis'), findsOneWidget);
+    expect(find.text('1 dipilih'), findsOneWidget);
+    final box = tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'Ganti oli mesin'));
+    expect(box.value, isTrue);
   });
 
   testWidgets('pull-to-refresh reloads screens without setState errors', (tester) async {
-    for (final screen in const [HomeScreen(), MotorcycleDetailScreen(id: 'm1'), ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c2')]) {
+    for (final screen in const [HomeScreen(), MotorcycleDetailScreen(id: 'm1'), ServiceScheduleScreen(id: 'm1'), ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c-oil')]) {
       await _pump(tester, screen);
       await tester.fling(find.byType(Scrollable).first, const Offset(0, 500), 1500);
       await tester.pumpAndSettle();
@@ -141,32 +261,12 @@ void main() {
     }
   });
 
-  testWidgets('without sourced rules or diagnoses components show "Belum dinilai"', (tester) async {
-    await _pump(tester, const MotorcycleDetailScreen(id: 'm1'),
-        overview: ScheduleOverview.fromJson({'reliable': false, 'message': 'Belum ada data bersumber untuk motor ini.', 'schedules': []}));
-    expect(find.text('Belum dinilai'), findsNWidgets(2));
-    expect(find.textContaining('Belum ada data jadwal bersumber'), findsOneWidget);
-  });
-
-  testWidgets('component detail shows AI inspection result and actions', (tester) async {
-    await _pump(tester, const ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c2'));
-    expect(find.text('Detail Komponen'), findsOneWidget);
-    expect(find.text('Sistem rem'), findsOneWidget);
-    expect(find.text('AI Inspeksi'), findsOneWidget);
-    expect(find.text('Hasil Analisis AI'), findsOneWidget);
-    expect(find.text('Ketebalan kampas rem menipis'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Lihat Riwayat'), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Catat Penggantian'), findsOneWidget);
-    expect(find.text('Lihat Riwayat'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('component detail shows sourced schedule with severe-use note', (tester) async {
-    await _pump(tester, const ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c1'));
-    expect(find.text('Buku Pedoman Pemilik PCX 160 (2023)'), findsOneWidget);
-    expect(find.text('lewat 2.350 km'), findsOneWidget);
-    expect(find.textContaining('Sering melewati banjir'), findsOneWidget);
-    expect(find.text('Periksa sekarang'), findsOneWidget);
+  testWidgets('menu button opens a side drawer from the left', (tester) async {
+    await _pump(tester, const HomeScreen());
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(Drawer)).dx, 0);
   });
 
   testWidgets('checklist, costs, and share screens render', (tester) async {
