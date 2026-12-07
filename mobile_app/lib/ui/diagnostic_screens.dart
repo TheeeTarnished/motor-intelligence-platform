@@ -733,6 +733,29 @@ class _DiagnosticHistoryScreenState
     await _future;
   }
 
+  Future<void> _delete(String id, bool saved) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus pemeriksaan?'),
+        content: Text(saved
+            ? 'Jawaban dan hasilnya dihapus. Kondisi komponen tidak lagi memakai hasil ini.'
+            : 'Jawaban dan hasilnya dihapus.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(motorRepositoryProvider).deleteDiagnostic(id);
+      if (mounted) await _reload();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PageScaffold(
     title: 'Riwayat diagnosis',
@@ -755,7 +778,16 @@ class _DiagnosticHistoryScreenState
           onRefresh: _reload,
           child: ListView(
             padding: const EdgeInsets.all(16),
-            children: records.map((record) {
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Pemeriksaan yang tidak disimpan otomatis dihapus setelah 6 bulan. '
+                  'Yang disimpan tetap ada sampai kamu menghapusnya.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ),
+              ...records.map((record) {
               final id =
                   (record['id'] ??
                           record['sessionId'] ??
@@ -789,13 +821,20 @@ class _DiagnosticHistoryScreenState
                       if (date != null) date.toString(),
                     ].join(' • '),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: id.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus pemeriksaan',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _delete(id, status == 'saved'),
+                        ),
                   onTap: id.isEmpty
                       ? null
                       : () => context.push('/diagnostics/$id/result'),
                 ),
               );
-            }).toList(),
+            }),
+            ],
           ),
         );
       },

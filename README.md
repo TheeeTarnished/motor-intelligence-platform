@@ -93,7 +93,8 @@ Detail durasi refresh ditetapkan pada implementasi awal, dapat dikonfigurasi/dir
 - CRUD motor per akun, termasuk merek, kategori (matic/manual tanpa atau dengan kopling tangan), model, tahun, varian, dan odometer.
 - Form Flutter memakai pilihan merek, kategori, dan model bertingkat. Katalog model di `mobile_app/lib/data/motor_catalog.dart` adalah data awal sementara yang perlu diperbarui dengan daftar resmi/terverifikasi.
 - Kategori disimpan di database. Tipe penggerak diturunkan dari kategori untuk kompatibilitas komponen (matic → belt/CVT, manual → chain); form tidak meminta tipe pendingin dan nilai pendingin yang belum diketahui tidak diasumsikan.
-- Pencatatan odometer dengan pencegahan nilai yang menurun.
+- Pencatatan odometer dengan pencegahan nilai yang menurun (kecuali mengoreksi km dari GPS, lihat Rekam perjalanan GPS).
+- **Rekam perjalanan GPS (tahap 1):** pasang titik rumah + radius di peta; keluar lingkaran langsung mulai merekam tanpa konfirmasi, masuk lagi langsung selesai lalu muncul "Tadi pakai motor apa?" (motor terakhir sudah terpilih, ada "Bukan motor saya"). Km yang dipilih ditambahkan ke odometer motor itu sehingga jadwal servis ikut ter-update; yang belum dijawab tersimpan sebagai "belum dipilih". Tombol Mulai/Selesai manual tetap ada. Riwayat per motor dan hapus perjalanan.
 - Katalog delapan komponen dan hubungan komponen dengan motor.
 - Riwayat inspection, maintenance, dan penggantian melalui tindakan maintenance.
 - Jadwal dihitung oleh modul rule-based, **bukan oleh LLM**.
@@ -117,7 +118,8 @@ Detail durasi refresh ditetapkan pada implementasi awal, dapat dikonfigurasi/dir
 
 - **User, RefreshToken, EmailCode** — akun (password hash, `emailVerifiedAt`, `sessionsRevokedAt`), refresh token hash/expiry/revocation, serta kode email sekali pakai (HMAC, tujuan `sign_in`/`reset_password`, kedaluwarsa, jumlah percobaan).
 - **Motorcycle, MotorcycleComponent, Component** — kendaraan dan kompatibilitas komponen.
-- **OdometerLog** — catatan odometer.
+- **OdometerLog** — catatan odometer (`source`: `manual` dari speedometer, `trip` dari perjalanan GPS).
+- **Trip** — ringkasan perjalanan GPS (km, durasi, kecepatan rata-rata/maks, tanda kecepatan tidak wajar, status `unassigned`/`assigned`/`not_mine`). Rute detail tidak pernah dikirim ke server.
 - **MaintenanceRule** — interval, profil kendaraan yang berlaku, referensi sumber dan versi.
 - **MaintenanceRecord, MaintenanceItem, Inspection, InspectionItem** — riwayat perawatan dan pemeriksaan.
 - **MaintenanceSchedule, Notification** — status jadwal dan pemberitahuan in-app.
@@ -299,6 +301,11 @@ Base URL lokal: `http://localhost:3001/api/v1`.
 | `GET`, `POST` | `/motorcycles` | Daftar dan tambah kendaraan. |
 | `GET`, `PATCH`, `DELETE` | `/motorcycles/:id` | Detail, ubah, hapus kendaraan. |
 | `POST` | `/motorcycles/:id/odometer` | Catat odometer. |
+| `DELETE` | `/diagnostics/sessions/:id` | Hapus satu pemeriksaan AI (disimpan atau tidak) beserta jawaban dan hasilnya. |
+| `GET` | `/trips?motorcycleId=&status=` | Riwayat perjalanan GPS (per motor / belum dipilih / bukan motor saya). |
+| `POST` | `/trips` | Simpan ringkasan perjalanan (idempoten per `clientTripId`; boleh langsung membawa `motorcycleId` atau `notMine`). |
+| `POST` | `/trips/:id/assign` | "Tadi pakai motor apa?": `{ motorcycleId }` menambah km ke odometer, `{ motorcycleId: null }` = bukan motor saya. |
+| `DELETE` | `/trips/:id` | Hapus perjalanan; km dikurangi lagi hanya jika odometer belum berubah sejak perjalanan itu. |
 | `GET`, `POST` | `/motorcycles/:id/maintenance-records` | Riwayat dan catatan perawatan/penggantian. |
 | `GET`, `POST` | `/motorcycles/:id/inspections` | Riwayat pemeriksaan. |
 | `GET` | `/motorcycles/:id/schedules` | Jadwal berbasis aturan yang bersumber, dengan sumber/versi/catatan, kondisi %, sisa km/hari. |
@@ -446,3 +453,15 @@ Sistem perawatan per kategori motor (2026-12-04, rancangan: `docs/rencana-sistem
 Pada tombol utama (`AuthPrimaryButton`), medali panah diposisikan di tepi kanan tombol: `FilledButton` me-layout isi tombol dengan constraint longgar (`Align` `widthFactor: 1.0`), sehingga `Stack` isi tombol dibuat `StackFit.expand` agar `Positioned(right:)` dihitung dari tepi tombol, bukan dari tepi teks label; label tetap di tengah lewat `Center` dan sumbu vertikal panah dijaga `alignment: Alignment.center`. Posisi ini dikunci oleh assertion regresi pada test "login screen renders the redesigned sign-in UI" di `mobile_app/test/widget_test.dart` (jarak panah dari tepi kanan < 40px dan sejajar tengah tombol), sehingga `flutter test` harus tetap lulus penuh setelah perubahan tombol.
 
 Rombak autentikasi email + kode (2026-12-06, branch `feature/email-verification-auth`): migrasi aditif `20261206100000_email_codes` (kolom `User.emailVerifiedAt`, `User.sessionsRevokedAt`, tabel `EmailCode`; backup sebelum migrasi di `backups/motor-intelligence-20261206-101708-pre-email-codes.dump`). Daftar dan masuk kini butuh kode 6 angka dari email, lupa kata sandi memakai kode reset 30 menit yang mencabut semua sesi, JWT ditolak bila dibuat sebelum reset atau akun nonaktif, endpoint auth yang mengirim/mengecek kode dibatasi 10 permintaan/menit per IP, dan Akun Demo pindah ke `POST /auth/demo`. Dependensi baru: `nodemailer` 10 (SMTP). Login nomor HP + OTP dibatalkan. Akun yang sudah ada tetap bisa masuk dengan password lamanya ditambah kode dari email.
+
+Rekam perjalanan GPS tahap 1 (2026-12-06, branch `feature/gps-trip-tracking`, dibuat dari `feature/email-verification-auth`):
+- **Database:** migrasi aditif `20261206110000_gps_trips` (tabel `Trip`, kolom `Motorcycle.tripMetersCarry`, `OdometerLog.source`; backup sebelum migrasi di `backups/motor-intelligence-20261206-104423-pre-trips.dump`).
+- **API (`apps/api/src/trips`):** server hanya menerima ringkasan; durasi dan kecepatan rata-rata dihitung ulang dari waktu mulai/selesai. Rata-rata > 110 km/j ditandai "tidak wajar" (selain tanda dari HP). Km bulat ditambahkan ke odometer, sisa meter (`tripMetersCarry`) dibawa ke perjalanan berikutnya supaya perjalanan pendek tetap terhitung. Satu perjalanan hanya bisa dihitung sekali. Bacaan speedometer manual boleh lebih kecil dari odometer untuk mengoreksi km GPS sejak bacaan manual terakhir, tetapi tidak di bawah catatan servis/pemeriksaan.
+- **Flutter (`mobile_app/lib/trip`, `lib/ui/trip_screens.dart`):** peta OpenStreetMap (`flutter_map`, tanpa API key) untuk titik rumah + radius 100–2000 m; GPS lewat `geolocator` dengan foreground service Android bernotifikasi "Sedang merekam perjalanan" (saat menunggu: "Rekam perjalanan otomatis aktif"). Filter: bacaan dengan akurasi > 50 m dibuang, lompatan > 200 km/j dibuang, gerakan di bawah akurasi dianggap diam; kecepatan > 150 km/j selama ≥ 30 detik menandai perjalanan. Perjalanan otomatis < 300 m (manual < 50 m) dianggap gangguan GPS. Titik rumah, rute, rekaman berjalan, dan antrean unggah (saat offline) disimpan di HP per akun (`path_provider`), bukan di server. "Mode simulasi (uji)" di layar Titik rumah memutar rute contoh keluar-masuk lingkaran (sekitar 3,6 km, termasuk satu lompatan GPS yang dibuang) supaya bisa dites di Windows.
+- **Batasan tahap 1:** jarak di dalam lingkaran rumah tidak ikut terhitung (pakai radius kecil); jika aplikasi ditutup paksa (swipe), pemantauan berhenti sampai aplikasi dibuka lagi; izin lokasi "saat aplikasi dipakai" cukup selama notifikasi perjalanan tampil, "Selalu" lebih andal. Mode istirahat, analisis macet/tanjakan, dan pola berkendara AI belum dibuat (tahap berikutnya).
+- **Dependensi baru Flutter:** `geolocator`, `flutter_map`, `latlong2`, `path_provider`. Izin baru: lokasi (presisi + latar belakang), foreground service lokasi, notifikasi (Android); `NSLocation*UsageDescription` + background mode lokasi (iOS).
+
+Kebijakan lama simpan data (keputusan 2026-12-07, opsi A):
+- **Pemeriksaan AI yang tidak disimpan** (belum ditekan "Simpan hasil") dihapus otomatis 6 bulan setelah dimulai, beserta pertanyaan, jawaban, dan hasilnya. Pembersihan jalan saat API menyala dan sekali sehari (`apps/api/src/diagnostic/retention.ts`).
+- **Pemeriksaan AI yang disimpan** tetap ada karena dipakai untuk kondisi dan riwayat komponen, sampai pengguna menghapusnya sendiri (tombol hapus di Riwayat diagnosis, `DELETE /diagnostics/sessions/:id`) atau motornya dihapus.
+- **Rute GPS di HP** dihapus otomatis 30 hari setelah perjalanan, dicek setiap kali aplikasi memuat data perjalanan. Ringkasan perjalanan di server tetap disimpan sampai dihapus manual. Titik rumah tetap di HP sampai diubah.

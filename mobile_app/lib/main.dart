@@ -13,7 +13,9 @@ import 'ui/auth/verify_code_screen.dart';
 import 'ui/component_screens.dart';
 import 'ui/diagnostic_screens.dart';
 import 'ui/maintenance_screens.dart';
+import 'trip/trip_models.dart';
 import 'ui/motor_dashboard.dart';
+import 'ui/trip_screens.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,8 +32,12 @@ const _publicRoutes = {
   '/forgot-password',
 };
 
+/// Lets "Tadi pakai motor apa?" pop up over whatever screen is open when a trip ends.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/loading',
     routes: [
       GoRoute(
@@ -148,6 +154,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/trips',
+        builder: (context, state) => TripHistoryScreen(motorcycleId: state.uri.queryParameters['motorcycle']),
+      ),
+      GoRoute(path: '/trips/home', builder: (context, state) => const TripHomeScreen()),
+      GoRoute(
+        path: '/trips/detail',
+        redirect: (context, state) => state.extra is TripRecord ? null : '/trips',
+        builder: (context, state) => TripDetailScreen(trip: state.extra! as TripRecord),
+      ),
+      GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfileScreen(),
       ),
@@ -226,6 +242,7 @@ class MotorIntelligenceApp extends ConsumerWidget {
         ),
       ),
       routerConfig: router,
+      builder: (context, child) => TripAskListener(navigatorKey: rootNavigatorKey, child: child ?? const SizedBox.shrink()),
     );
   }
 }

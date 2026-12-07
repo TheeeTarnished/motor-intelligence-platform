@@ -12,6 +12,8 @@ import '../providers/app_providers.dart';
 import 'common.dart';
 import 'component_screens.dart' show ComponentSummaryPanel;
 import 'maintenance_screens.dart';
+import 'trip_screens.dart' show TripCard;
+import '../trip/trip_controller.dart' show tripControllerProvider;
 import 'user_avatar.dart';
 
 /// Visual language of the redesign: white surfaces, navy/blue accent, green/orange/red status.
@@ -186,6 +188,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A trip answered anywhere changes a motorcycle's km: refresh the card.
+    ref.listen(tripControllerProvider.select((s) => s.unanswered.length), (previous, next) {
+      if (previous != null && next < previous) _reload();
+    });
     final user = ref.watch(authProvider).whenOrNull(data: (u) => u);
     final firstName = (user?.name?.trim().isNotEmpty == true ? user!.name! : 'Pengendara').split(' ').first;
     return Scaffold(
@@ -230,6 +236,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(height: 2),
                   const Text('Selamat datang kembali!', style: TextStyle(color: AppPalette.muted)),
                   const SizedBox(height: 18),
+                  if (bundle != null) ...[
+                    const TripCard(),
+                    const SizedBox(height: 14),
+                  ],
                   if (bundle == null)
                     _EmptyMotorCard(onAdd: () => _open('/motorcycles/new'))
                   else ...[
@@ -320,6 +330,8 @@ class _HomeDrawer extends StatelessWidget {
             item(Icons.two_wheeler, 'Motor Saya', '/motorcycles', replace: true),
             item(Icons.health_and_safety_outlined, 'Pemeriksaan komponen (AI)', '/diagnostics'),
             item(Icons.history, 'Riwayat pemeriksaan', '/diagnostics/history'),
+            item(Icons.route, 'Riwayat perjalanan', '/trips'),
+            item(Icons.home_work_outlined, 'Titik rumah & rekam otomatis', '/trips/home'),
             item(Icons.notifications_none, 'Notifikasi', '/notifications'),
             item(Icons.add, 'Tambah motor', '/motorcycles/new'),
             const Divider(),
@@ -735,6 +747,7 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
                 highlight: bundle.checklist?.isDue == true,
                 onTap: () => _open('$_path/checklist'),
               ),
+              _MenuTile(icon: Icons.route, title: 'Riwayat perjalanan', subtitle: 'Perjalanan GPS yang km-nya masuk ke motor ini', onTap: () => _open('/trips?motorcycle=${_enc(widget.id)}')),
               _sectionLabel('Lainnya'),
               _MenuTile(icon: Icons.payments_outlined, title: 'Biaya perawatan', subtitle: 'Total per bulan & tahun dari riwayatmu', onTap: () => _open('$_path/costs')),
               _MenuTile(icon: Icons.ios_share, title: 'Bagikan riwayat servis', subtitle: 'Tautan baca-saja & unduh PDF', onTap: () => _open('$_path/share')),

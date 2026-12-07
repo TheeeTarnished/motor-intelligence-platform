@@ -16,6 +16,7 @@ import { PrismaModule } from './common/prisma.module';
 import { ScheduleModule } from './schedule/schedule.module';
 import { UsersModule } from './users/users.module';
 import { HealthModule } from './health/health.module';
+import { TripsModule } from './trips/trips.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { HealthModule } from './health/health.module';
     DiagnosticModule,
     AiModule,
     HealthModule,
+    TripsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
