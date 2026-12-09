@@ -30,6 +30,7 @@ model User {
   diagnosticSessions DiagnosticSession[]
   auditLogs          AuditLog[]
   avatar             UserAvatar?
+  trips              Trip[]
 
   @@index([email])
 }
@@ -81,6 +82,8 @@ model Motorcycle {
   fuelSystem      String?  @db.VarChar(20)
   // normal | heavy_traffic | flood | rough_road | commercial. Changes schedules only via sourced severe-use rules.
   usageProfile    String   @default("normal") @db.VarChar(30)
+  /// Metres from GPS trips not yet counted as a whole km on the odometer.
+  tripMetersCarry Int      @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -93,6 +96,7 @@ model Motorcycle {
   notifications      Notification[]
   diagnosticSessions DiagnosticSession[]
   shareLinks         ServiceHistoryShare[]
+  trips              Trip[]
 
   @@index([ownerId])
   @@index([brand, model, productionYear])
@@ -141,6 +145,8 @@ model OdometerLog {
   odometerValue Int
   recordedAt    DateTime
   note          String?
+  /// manual (speedometer reading) | trip (km added by a GPS trip)
+  source        String   @default("manual") @db.VarChar(10)
   createdAt     DateTime @default(now())
 
   motorcycle Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
@@ -454,4 +460,45 @@ model UserAvatar {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Summary of one GPS trip. The route itself never leaves the phone.
+/// status: unassigned (waiting for "Tadi pakai motor apa?") | assigned | not_mine.
+model Trip {
+  id              String    @id @default(uuid()) @db.Uuid
+  ownerId         String    @db.Uuid
+  motorcycleId    String?   @db.Uuid
+  /// Id made by the phone, so a retried upload never creates a second trip.
+  clientTripId    String    @db.VarChar(64)
+  status          String    @default("unassigned") @db.VarChar(20)
+  /// auto (left the home circle) | manual (Mulai/Selesai button)
+  source          String    @db.VarChar(10)
+  startedAt       DateTime
+  endedAt         DateTime
+  distanceMeters  Int
+  durationSeconds Int
+  /// Stops (rest mode) inside the trip; not counted in the average speed.
+  restSeconds     Int       @default(0)
+  /// Segments of one ride from home and back (split by stops over 30 minutes) share this id.
+  journeyId       String?   @db.VarChar(64)
+  avgSpeedKmh     Float
+  maxSpeedKmh     Float
+  flagged         Boolean   @default(false)
+  flagReason      String?   @db.VarChar(200)
+  /// Set when km went to the odometer; used to undo it on delete if nothing changed since.
+  kmAdded         Int?
+  odometerBefore  Int?
+  odometerAfter   Int?
+  carryBefore     Int?
+  carryAfter      Int?
+  odometerLogId   String?   @db.Uuid
+  assignedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  owner      User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  motorcycle Motorcycle? @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, clientTripId])
+  @@index([ownerId, status])
+  @@index([motorcycleId, startedAt])
 }

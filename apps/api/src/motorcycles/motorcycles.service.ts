@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../common/prisma.service';
 import { CreateMotorcycleDto, OdometerDto, UpdateMotorcycleDto } from './motorcycles.dto';
 import { resolveModelSpecs, withModelSpecs } from './model-specs';
+import { odometerCorrectionFloor } from '../trips/trip-math';
 
 const motorcycleSelect = {
   id: true, ownerId: true, brand: true, model: true, productionYear: true, category: true, variant: true,
@@ -51,11 +52,9 @@ export class MotorcyclesService {
 
   async update(ownerId: string, id: string, dto: UpdateMotorcycleDto) {
     const existing = await this.get(ownerId, id);
+    let resetCarry = false;
     if (dto.currentOdometer !== undefined) {
-      const current = await this.prisma.db.motorcycle.findUnique({ where: { id }, select: { currentOdometer: true } });
-      if (current?.currentOdometer != null && dto.currentOdometer < current.currentOdometer) {
-        throw new BadRequestException({ code: 'ODOMETER_CANNOT_DECREASE', message: 'Odometer cannot be decreased' });
-      }
+      resetCarry = await this.checkReading(this.prisma.db, id, dto.currentOdometer);
     }
     // A changed model takes the facts its data source states, unless the user sets them explicitly.
     const modelChanged = (dto.brand !== undefined && dto.brand !== existing.brand) || (dto.model !== undefined && dto.model !== existing.model);
@@ -70,7 +69,7 @@ export class MotorcyclesService {
     }
     // Fuel system and brakes fixed for this model and year always win over the client's values.
     data = withModelSpecs(data, specs);
-    return this.prisma.db.motorcycle.update({ where: { id }, data, select: motorcycleSelect });
+    return this.prisma.db.motorcycle.update({ where: { id }, data: { ...data, ...(resetCarry ? { tripMetersCarry: 0 } : {}) }, select: motorcycleSelect });
   }
 
   async remove(ownerId: string, id: string) {
@@ -82,14 +81,36 @@ export class MotorcyclesService {
   async recordOdometer(ownerId: string, id: string, dto: OdometerDto) {
     await this.get(ownerId, id);
     return this.prisma.db.$transaction(async (tx) => {
-      const current = await tx.motorcycle.findUnique({ where: { id }, select: { currentOdometer: true } });
-      if (current?.currentOdometer != null && dto.odometerValue < current.currentOdometer) {
-        throw new BadRequestException({ code: 'ODOMETER_CANNOT_DECREASE', message: 'Odometer cannot be decreased' });
-      }
+      const resetCarry = await this.checkReading(tx, id, dto.odometerValue);
       const recordedAt = new Date();
-      const log = await tx.odometerLog.create({ data: { motorcycleId: id, odometerValue: dto.odometerValue, recordedAt, note: dto.note } });
-      await tx.motorcycle.update({ where: { id }, data: { currentOdometer: dto.odometerValue } });
+      const log = await tx.odometerLog.create({ data: { motorcycleId: id, odometerValue: dto.odometerValue, recordedAt, note: dto.note, source: 'manual' } });
+      await tx.motorcycle.update({ where: { id }, data: { currentOdometer: dto.odometerValue, ...(resetCarry ? { tripMetersCarry: 0 } : {}) } });
       return log;
     });
+  }
+
+  /**
+   * A speedometer reading may go up freely. It may go down only to take back km that GPS trips
+   * added since the last manual reading (the speedometer wins over GPS), never below a saved
+   * service or inspection. Returns true when the reading corrects GPS km (carried metres reset).
+   */
+  private async checkReading(db: any, id: string, value: number): Promise<boolean> {
+    const motor = await db.motorcycle.findUnique({ where: { id }, select: { currentOdometer: true } });
+    if (motor?.currentOdometer == null || value >= motor.currentOdometer) return false;
+    const lastManual = await db.odometerLog.findFirst({ where: { motorcycleId: id, source: 'manual' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const trips = await db.trip.aggregate({
+      where: { motorcycleId: id, status: 'assigned', ...(lastManual ? { assignedAt: { gt: lastManual.createdAt } } : {}) },
+      _sum: { kmAdded: true },
+    });
+    const [record, inspection] = await Promise.all([
+      db.maintenanceRecord.aggregate({ where: { motorcycleId: id }, _max: { odometerValue: true } }),
+      db.inspection.aggregate({ where: { motorcycleId: id }, _max: { odometerValue: true } }),
+    ]);
+    const highest = Math.max(record._max.odometerValue ?? 0, inspection._max.odometerValue ?? 0);
+    const floor = odometerCorrectionFloor(motor.currentOdometer, trips._sum.kmAdded ?? 0, highest);
+    if (value < floor) {
+      throw new BadRequestException({ code: 'ODOMETER_CANNOT_DECREASE', message: `Odometer cannot be decreased below ${floor} km` });
+    }
+    return true;
   }
 }

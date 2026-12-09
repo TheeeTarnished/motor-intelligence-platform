@@ -109,6 +109,14 @@ export class DiagnosticService {
     return this.prisma.db.diagnosticSession.findMany({ where: { userId }, include: { component: true, result: true }, orderBy: { startedAt: 'desc' } });
   }
 
+  /** The user deletes one of their inspections (saved or not); questions, answers and result cascade. */
+  async remove(userId: string, sessionId: string) {
+    const session = await this.prisma.db.diagnosticSession.findFirst({ where: { id: sessionId, userId }, select: { id: true } });
+    if (!session) throw new NotFoundException({ code: 'DIAGNOSTIC_SESSION_NOT_FOUND', message: 'Diagnostic session not found' });
+    await this.prisma.db.diagnosticSession.delete({ where: { id: sessionId } });
+    return { deleted: true };
+  }
+
   async result(userId: string, sessionId: string) {
     const session = await this.prisma.db.diagnosticSession.findFirst({ where: { id: sessionId, userId }, include: { result: true } });
     if (!session) throw new NotFoundException({ code: 'DIAGNOSTIC_SESSION_NOT_FOUND', message: 'Diagnostic session not found' });

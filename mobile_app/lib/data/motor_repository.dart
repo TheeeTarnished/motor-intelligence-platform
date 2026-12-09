@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../trip/trip_models.dart';
 import 'models.dart';
 import 'api_client.dart';
 
@@ -302,8 +303,33 @@ class MotorRepository {
   Future<void> saveDiagnostic(String sessionId) async =>
       _api.post('/diagnostics/sessions/${_segment(sessionId)}/save');
 
+  /// Deletes one inspection (saved or not) with its answers and result.
+  Future<void> deleteDiagnostic(String sessionId) async =>
+      _api.delete('/diagnostics/sessions/${_segment(sessionId)}');
+
   Future<List<Map<String, dynamic>>> diagnosticHistory() async =>
       _list(await _api.get('/diagnostics/history')).map(_object).toList();
+
+  /// GPS trip summaries (the route itself never leaves the phone).
+  Future<List<TripRecord>> trips({String? motorcycleId, String? status}) async =>
+      _list(await _api.get('/trips', queryParameters: {
+        'motorcycleId': ?motorcycleId,
+        'status': ?status,
+      })).map((item) => TripRecord.fromJson(_object(item))).toList();
+
+  Future<TripRecord> createTrip(Map<String, dynamic> summary) async =>
+      TripRecord.fromJson(_object(await _api.post('/trips', data: summary)));
+
+  /// "Tadi pakai motor apa?": null means "Bukan motor saya".
+  Future<TripRecord> assignTrip(String id, String? motorcycleId) async => TripRecord.fromJson(
+    _object(await _api.post('/trips/${_segment(id)}/assign', data: {'motorcycleId': motorcycleId})),
+  );
+
+  /// Returns whether the trip's km came back off the odometer.
+  Future<({bool reverted, int kmRemoved})> deleteTrip(String id) async {
+    final result = _object(await _api.delete('/trips/${_segment(id)}'));
+    return (reverted: result['odometerReverted'] == true, kmRemoved: (result['kmRemoved'] as num?)?.toInt() ?? 0);
+  }
 
   static String _segment(String value) => Uri.encodeComponent(value);
 
