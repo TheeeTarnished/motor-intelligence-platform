@@ -477,6 +477,10 @@ model Trip {
   endedAt         DateTime
   distanceMeters  Int
   durationSeconds Int
+  /// Stops (rest mode) inside the trip; not counted in the average speed.
+  restSeconds     Int       @default(0)
+  /// Segments of one ride from home and back (split by stops over 30 minutes) share this id.
+  journeyId       String?   @db.VarChar(64)
   avgSpeedKmh     Float
   maxSpeedKmh     Float
   flagged         Boolean   @default(false)

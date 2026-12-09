@@ -16,6 +16,9 @@ enum TripPhase {
   /// Waiting for the rider to leave the home circle.
   monitoring,
   recording,
+
+  /// Stopped for a while mid-ride: GPS chip off, recording resumes when the bike moves.
+  resting,
 }
 
 const _keep = Object();
@@ -36,6 +39,7 @@ class TripState {
     this.notice,
     this.unanswered = const [],
     this.askVersion = 0,
+    this.restSince,
   });
 
   final bool loaded;
@@ -63,7 +67,12 @@ class TripState {
   /// Goes up when a trip just finished and the question should pop up now.
   final int askVersion;
 
-  bool get recording => phase == TripPhase.recording;
+  /// When the current stop began (rest mode).
+  final DateTime? restSince;
+
+  /// A ride is in progress: riding or resting.
+  bool get recording => phase == TripPhase.recording || phase == TripPhase.resting;
+  bool get resting => phase == TripPhase.resting;
 
   TripState copyWith({
     bool? loaded,
@@ -80,6 +89,7 @@ class TripState {
     Object? notice = _keep,
     List<PendingTrip>? unanswered,
     int? askVersion,
+    Object? restSince = _keep,
   }) => TripState(
     loaded: loaded ?? this.loaded,
     home: identical(home, _keep) ? this.home : home as HomeZone?,
@@ -95,12 +105,61 @@ class TripState {
     notice: identical(notice, _keep) ? this.notice : notice as String?,
     unanswered: unanswered ?? this.unanswered,
     askVersion: askVersion ?? this.askVersion,
+    restSince: identical(restSince, _keep) ? this.restSince : restSince as DateTime?,
   );
 }
 
 /// Where trip data of a signed-in user lives on this phone.
 final tripStorageFactoryProvider = Provider<TripStorage Function(String userId)>((ref) => FileTripStorage.new);
 final deviceLocationProvider = Provider<LocationSource>((ref) => DeviceLocationSource());
+final deviceMotionProvider = Provider<MotionSource>((ref) => DeviceMotionSource());
+final batteryLevelProvider = Provider<Future<int?> Function()>((ref) => deviceBatteryLevel);
+
+/// Under this battery level riding readings are less precise and less frequent.
+const lowBatteryPercent = 20;
+
+/// One ride from home and back. Stops over [segmentSplitAfter] split it into segments
+/// (separate trips sharing [id]) that are asked about together at the end.
+class _Journey {
+  _Journey({required this.id, required this.source, required this.startedAt, this.doneMeters = 0, this.restSince, this.restAnchor});
+
+  final String id;
+  final String source;
+  final DateTime startedAt;
+
+  /// Distance of the segments already closed.
+  int doneMeters;
+
+  /// Set while resting: when and where the bike stopped.
+  DateTime? restSince;
+  GeoFix? restAnchor;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'source': source,
+    'startedAt': startedAt.toIso8601String(),
+    'doneMeters': doneMeters,
+    if (restSince != null) 'restSince': restSince!.toIso8601String(),
+    if (restAnchor != null) 'restAnchor': restAnchor!.toJson(),
+  };
+
+  static _Journey? fromJson(Object? json) {
+    if (json is! Map) return null;
+    try {
+      final anchor = json['restAnchor'];
+      return _Journey(
+        id: json['id'] as String,
+        source: json['source'] as String,
+        startedAt: DateTime.parse(json['startedAt'] as String),
+        doneMeters: (json['doneMeters'] as num?)?.toInt() ?? 0,
+        restSince: json['restSince'] == null ? null : DateTime.parse(json['restSince'] as String),
+        restAnchor: anchor is Map ? GeoFix.fromJson(Map<String, dynamic>.from(anchor)) : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
 final tripControllerProvider = NotifierProvider<TripController, TripState>(TripController.new);
 
@@ -109,9 +168,24 @@ final tripControllerProvider = NotifierProvider<TripController, TripState>(TripC
 class TripController extends Notifier<TripState> {
   TripStorage? _storage;
   StreamSubscription<GeoFix>? _sub;
-  bool? _subRecording;
+  TrackingMode? _subMode;
+  bool _subLowBattery = false;
+  bool _lowBattery = false;
+  StreamSubscription<Motion>? _motionSub;
+  Motion _motion = Motion.unknown;
+  Timer? _ticker;
+  int _ticks = 0;
   GeofenceWatcher? _fence;
+  _Journey? _journey;
+
+  /// The segment being recorded; null while resting after the segment was closed.
   TripRecorder? _rec;
+  final _still = StillDetector();
+
+  /// The latest reading and when it arrived, to tell time while readings pause
+  /// (no new readings come while the bike stands still).
+  GeoFix? _lastFix;
+  DateTime? _lastFixArrived;
   SimulatedLocationSource? _sim;
   int _unsaved = 0;
 
@@ -140,7 +214,14 @@ class TripController extends Notifier<TripState> {
     final home = HomeZone.fromJson(map['home']);
     _fence = home == null ? null : GeofenceWatcher(home);
     await purgeOldRoutes();
-    _rec = TripRecorder.fromJson(await storage.read('active'));
+    final rec = _rec = TripRecorder.fromJson(await storage.read('active'));
+    var journey = _Journey.fromJson(await storage.read('journey'));
+    if (journey == null && rec != null) {
+      journey = _Journey(id: rec.journeyId, source: rec.source, startedAt: rec.startedAt);
+    }
+    // A journey with nothing recording must be resting; anything else is left over.
+    if (journey != null && rec == null && journey.restSince == null) journey = null;
+    _journey = journey;
     _set(state.copyWith(
       loaded: true,
       home: home,
@@ -148,13 +229,19 @@ class TripController extends Notifier<TripState> {
       simulation: map['simulation'] == true,
       lastMotorcycleId: map['lastMotorcycleId'] as String?,
     ));
-    if (_rec case final rec?) {
+    if (journey != null) {
       // The app was closed mid-trip: carry on where it stopped.
       _fence?.assume(inside: false);
-      _set(state.copyWith(phase: TripPhase.recording, recordingSource: rec.source, startedAt: rec.startedAt, distanceMeters: rec.distance.round()));
+      _set(state.copyWith(
+        phase: journey.restSince == null ? TripPhase.recording : TripPhase.resting,
+        recordingSource: journey.source,
+        startedAt: journey.startedAt,
+        restSince: journey.restSince,
+        distanceMeters: _journeyMeters,
+      ));
     }
     await refreshUnanswered();
-    if (state.autoEnabled || _rec != null) {
+    if (state.autoEnabled || journey != null) {
       final access = await _source.requestAccess();
       _set(state.copyWith(access: access));
       if (_usable(access)) _watch();
@@ -170,6 +257,8 @@ class TripController extends Notifier<TripState> {
 
   LocationSource get _source =>
       state.simulation ? (_sim ??= SimulatedLocationSource(() => state.home)) : ref.read(deviceLocationProvider);
+
+  MotionSource get _motionSource => state.simulation ? const NoMotionSource() : ref.read(deviceMotionProvider);
 
   static bool _usable(LocationAccess access) => access == LocationAccess.always || access == LocationAccess.whileInUse;
 
@@ -195,7 +284,7 @@ class TripController extends Notifier<TripState> {
 
   Future<void> saveHome(HomeZone home, {required bool autoEnabled}) async {
     _fence = GeofenceWatcher(home);
-    if (_rec != null) _fence!.assume(inside: false);
+    if (_journey != null) _fence!.assume(inside: false);
     _set(state.copyWith(home: home, notice: null));
     await _saveSettings();
     await setAuto(autoEnabled);
@@ -212,6 +301,8 @@ class TripController extends Notifier<TripState> {
         _watch();
         return;
       }
+      // Optional: without it, rest mode notices moving on from location alone.
+      await _motionSource.requestAccess();
     }
     _set(state.copyWith(autoEnabled: enabled, notice: null));
     await _saveSettings();
@@ -234,39 +325,101 @@ class TripController extends Notifier<TripState> {
   // Recording
   // ---------------------------------------------------------------------------
 
-  /// Listens to GPS when something needs it: a recording, or automatic mode with a home point.
+  /// Listens to GPS when something needs it: a ride, or automatic mode with a home point.
+  /// How precise the readings are follows the ride: sparse while waiting at home, precise
+  /// while riding, rough network readings while resting.
   void _watch() {
-    final recording = _rec != null;
-    final wanted = recording || (state.autoEnabled && state.home != null);
+    final journey = _journey;
+    final wanted = journey != null || (state.autoEnabled && state.home != null);
     if (!wanted) {
       _cancel();
       _set(state.copyWith(phase: TripPhase.off));
       return;
     }
-    _set(state.copyWith(phase: recording ? TripPhase.recording : TripPhase.monitoring));
-    if (_sub != null && _subRecording == recording) return;
+    final mode = journey == null
+        ? TrackingMode.monitor
+        : journey.restSince == null
+            ? TrackingMode.record
+            : TrackingMode.rest;
+    _set(state.copyWith(
+      phase: switch (mode) {
+        TrackingMode.monitor => TripPhase.monitoring,
+        TrackingMode.record => TripPhase.recording,
+        TrackingMode.rest => TripPhase.resting,
+      },
+    ));
+    _followRide(journey != null);
+    final sameBattery = mode != TrackingMode.record || _subLowBattery == _lowBattery;
+    if (_sub != null && _subMode == mode && sameBattery) return;
     _sub?.cancel();
-    _subRecording = recording;
-    _sub = _source.watch(recording: recording).listen(
+    _subMode = mode;
+    _subLowBattery = _lowBattery;
+    _sub = _source.watch(mode, lowBattery: _lowBattery).listen(
       _onFix,
       onError: (Object _) => _set(state.copyWith(notice: 'Sinyal GPS bermasalah. Rekaman dilanjutkan saat sinyal kembali.')),
       onDone: () {
         _sub = null;
-        _subRecording = null;
+        _subMode = null;
       },
     );
+  }
+
+  /// During a ride: the motion sensor, and a clock for stops (no readings arrive while still).
+  void _followRide(bool riding) {
+    if (!riding) {
+      _motionSub?.cancel();
+      _motionSub = null;
+      _motion = Motion.unknown;
+      _ticker?.cancel();
+      _ticker = null;
+      return;
+    }
+    _motionSub ??= _motionSource.watch().listen(_onMotion, onError: (Object _) {});
+    _ticker ??= Timer.periodic(const Duration(seconds: 30), (_) => _onTick());
   }
 
   void _cancel() {
     _sub?.cancel();
     _sub = null;
-    _subRecording = null;
+    _subMode = null;
+    _followRide(false);
+  }
+
+  /// Time on the readings' clock: the latest reading's time plus what passed since it arrived.
+  DateTime _now() {
+    final fix = _lastFix, arrived = _lastFixArrived;
+    if (fix == null || arrived == null) return DateTime.now();
+    return fix.time.add(DateTime.now().difference(arrived));
+  }
+
+  int get _journeyMeters => (_journey?.doneMeters ?? 0) + (_rec?.distance.round() ?? 0);
+
+  void _onTick() {
+    _ticks += 1;
+    _checkStop(_now());
+    if (_ticks % 10 == 0) _checkBattery();
+  }
+
+  void _onMotion(Motion motion) {
+    _motion = motion;
+    // The sensor feels the ride start before location moves far enough to tell.
+    if (motion == Motion.vehicle && _journey?.restSince != null) _resume(_now());
+  }
+
+  Future<void> _checkBattery() async {
+    final level = await ref.read(batteryLevelProvider)();
+    final low = level != null && level < lowBatteryPercent;
+    if (low == _lowBattery) return;
+    _lowBattery = low;
+    if (_journey != null) _watch();
   }
 
   void _onFix(GeoFix fix) {
+    _lastFix = fix;
+    _lastFixArrived = DateTime.now();
     final event = _fence?.update(fix);
-    final rec = _rec;
-    if (rec == null) {
+    final journey = _journey;
+    if (journey == null) {
       _recent
         ..add(fix)
         ..removeWhere((f) => fix.time.difference(f.time) > const Duration(minutes: 3));
@@ -277,64 +430,177 @@ class TripController extends Notifier<TripState> {
       }
       return;
     }
-    if (rec.add(fix)) {
+    if (journey.restSince != null) {
+      final anchor = journey.restAnchor;
+      if (event == ZoneEvent.entered) {
+        _resume(fix.time);
+        finish(at: fix.time);
+      } else if (_motion != Motion.onFoot && (anchor == null || movedAwayFrom(anchor, fix))) {
+        _resume(fix.time);
+        _record(fix);
+      } else {
+        _checkStop(fix.time);
+      }
+      return;
+    }
+    _record(fix);
+    if (event == ZoneEvent.entered) {
+      finish(at: fix.time);
+    } else {
+      _checkStop(fix.time);
+    }
+  }
+
+  /// Adds a riding reading. Walking (parked, phone in pocket) is not the bike moving.
+  void _record(GeoFix fix) {
+    final rec = _rec;
+    if (rec == null) return;
+    final walking = _motion == Motion.onFoot;
+    _still.update(fix, walking: walking);
+    if (!walking && rec.add(fix)) {
       _unsaved += 1;
       if (_unsaved >= 10) _persistActive();
     }
-    _set(state.copyWith(distanceMeters: rec.distance.round(), speedKmh: rec.currentSpeedKmh));
-    if (event == ZoneEvent.entered) finish(at: fix.time);
+    _set(state.copyWith(distanceMeters: _journeyMeters, speedKmh: walking ? 0 : rec.currentSpeedKmh));
+  }
+
+  /// Still for 5 minutes → rest mode; resting over 30 minutes → the segment is closed.
+  void _checkStop(DateTime now) {
+    final journey = _journey;
+    if (journey == null) return;
+    final since = journey.restSince;
+    if (since == null) {
+      if (_rec != null && _still.isStill(now)) _rest();
+    } else if (_rec != null && now.difference(since) >= segmentSplitAfter) {
+      _closeSegment();
+    }
+  }
+
+  void _rest() {
+    final journey = _journey;
+    if (journey == null) return;
+    journey
+      ..restSince = _still.since
+      ..restAnchor = _still.anchor ?? _rec?.last;
+    _persistActive();
+    _set(state.copyWith(restSince: journey.restSince, speedKmh: 0));
+    _watch();
+  }
+
+  /// The bike moves again at [at]: the stop is left out of the riding time.
+  void _resume(DateTime at) {
+    final journey = _journey;
+    final since = journey?.restSince;
+    if (journey == null || since == null) return;
+    final anchor = journey.restAnchor;
+    journey
+      ..restSince = null
+      ..restAnchor = null;
+    _still.reset();
+    final rec = _rec;
+    if (rec != null) {
+      rec.addRest(at.difference(since));
+    } else {
+      // The stop closed the segment: the ride goes on as the next segment, from where it stopped.
+      final next = TripRecorder(clientTripId: _newTripId(), source: journey.source, startedAt: at, journeyId: journey.id);
+      if (anchor != null) next.add(anchor);
+      _rec = next;
+    }
+    _persistActive();
+    _set(state.copyWith(restSince: null));
+    _watch();
+  }
+
+  /// A stop over 30 minutes ends the segment where the bike stopped; the ride continues later.
+  Future<void> _closeSegment() async {
+    final journey = _journey, rec = _rec, since = _journey?.restSince;
+    if (journey == null || rec == null || since == null) return;
+    _rec = null;
+    await _storage?.remove('active');
+    final summary = rec.finish(since);
+    if (summary != null) journey.doneMeters += summary.distanceMeters;
+    _persistActive();
+    if (summary != null) await _keepTrip(summary, rec.points, ask: false);
   }
 
   void _begin(String source, DateTime startedAt, {List<GeoFix> seed = const []}) {
-    final rec = TripRecorder(clientTripId: _newTripId(), source: source, startedAt: startedAt);
+    final id = _newTripId();
+    final journey = _journey = _Journey(id: id, source: source, startedAt: startedAt);
+    final rec = TripRecorder(clientTripId: id, source: source, startedAt: startedAt, journeyId: journey.id);
+    _still.reset();
     for (final fix in seed) {
       rec.add(fix);
+      _still.update(fix);
     }
     _rec = rec;
     _recent.clear();
     _persistActive();
-    _set(state.copyWith(phase: TripPhase.recording, recordingSource: source, startedAt: startedAt, distanceMeters: rec.distance.round(), speedKmh: 0, notice: null));
+    _set(state.copyWith(
+      phase: TripPhase.recording,
+      recordingSource: source,
+      startedAt: startedAt,
+      restSince: null,
+      distanceMeters: rec.distance.round(),
+      speedKmh: 0,
+      notice: null,
+    ));
     _watch();
+    _checkBattery();
   }
 
   /// "Mulai perjalanan": the fallback when automatic mode is off or not allowed.
   Future<void> startManual() async {
-    if (_rec != null) return;
+    if (_journey != null) return;
     final access = await _source.requestAccess();
     _set(state.copyWith(access: access));
     if (!_usable(access)) {
       _set(state.copyWith(notice: _accessMessage(access)));
       return;
     }
+    await _motionSource.requestAccess();
     _begin('manual', DateTime.now());
   }
 
-  /// "Selesai", or coming back into the home circle.
+  /// "Selesai", or coming back into the home circle: ends the ride and asks once for all its segments.
   Future<void> finish({DateTime? at}) async {
+    final journey = _journey;
+    if (journey == null) return;
     final rec = _rec;
-    if (rec == null) return;
+    // Ended during a stop: the ride ended where the bike stopped.
+    final end = journey.restSince ?? at ?? DateTime.now();
+    _journey = null;
     _rec = null;
     _unsaved = 0;
+    _still.reset();
     await _storage?.remove('active');
-    final summary = rec.finish(at ?? DateTime.now());
-    _set(state.copyWith(recordingSource: null, startedAt: null, distanceMeters: 0, speedKmh: 0));
+    await _storage?.remove('journey');
+    final summary = rec?.finish(end);
+    _set(state.copyWith(recordingSource: null, startedAt: null, restSince: null, distanceMeters: 0, speedKmh: 0));
     _watch();
-    if (summary == null) {
+    if (summary != null) {
+      await _keepTrip(summary, rec!.points, ask: true);
+    } else if (journey.doneMeters > 0) {
+      _set(state.copyWith(askVersion: state.askVersion + 1));
+    } else {
       _set(state.copyWith(notice: 'Perjalanan terlalu pendek, tidak disimpan.'));
-      return;
     }
-    await _storage?.write('route_${summary.clientTripId}', rec.points.map((p) => p.toJson()).toList());
+  }
+
+  /// Keeps the route on the phone and queues the summary for upload.
+  Future<void> _keepTrip(TripSummary summary, List<GeoFix> points, {required bool ask}) async {
+    await _storage?.write('route_${summary.clientTripId}', points.map((p) => p.toJson()).toList());
     await _queue({'summary': summary.toJson()});
     _set(state.copyWith(
       unanswered: [PendingTrip.fromSummary(summary), ...state.unanswered],
-      askVersion: state.askVersion + 1,
+      askVersion: ask ? state.askVersion + 1 : null,
     ));
     await _flush();
   }
 
   void _persistActive() {
     _unsaved = 0;
-    final rec = _rec;
+    final journey = _journey, rec = _rec;
+    if (journey != null) _storage?.write('journey', journey.toJson());
     if (rec != null) _storage?.write('active', rec.toJson());
   }
 
@@ -404,15 +670,18 @@ class TripController extends Notifier<TripState> {
     }
   }
 
-  /// [motorcycleId] null = "Bukan motor saya".
+  /// [motorcycleId] null = "Bukan motor saya". Applies to every segment of the same ride.
   Future<void> answer(PendingTrip trip, String? motorcycleId) async {
-    if (trip.serverId case final id?) {
-      await ref.read(motorRepositoryProvider).assignTrip(id, motorcycleId);
-    } else {
+    final ride = [trip, ...state.unanswered.where((p) => p.clientTripId != trip.clientTripId && p.sameJourney(trip))];
+    final ids = {for (final p in ride) p.clientTripId};
+    for (final p in ride) {
+      if (p.serverId case final id?) await ref.read(motorRepositoryProvider).assignTrip(id, motorcycleId);
+    }
+    if (ride.any((p) => p.serverId == null)) {
       final items = await _outbox();
       for (final item in items) {
         final summary = item['summary'];
-        if (summary is Map && summary['clientTripId'] == trip.clientTripId) {
+        if (summary is Map && ids.contains(summary['clientTripId'])) {
           if (motorcycleId == null) {
             item['notMine'] = true;
           } else {
@@ -423,11 +692,11 @@ class TripController extends Notifier<TripState> {
       await _storage?.write('outbox', items);
     }
     _set(state.copyWith(
-      unanswered: state.unanswered.where((p) => p.clientTripId != trip.clientTripId).toList(),
+      unanswered: state.unanswered.where((p) => !ids.contains(p.clientTripId)).toList(),
       lastMotorcycleId: motorcycleId ?? state.lastMotorcycleId,
     ));
     await _saveSettings();
-    if (trip.serverId == null) await _flush();
+    if (ride.any((p) => p.serverId == null)) await _flush();
     if (motorcycleId != null) ref.invalidate(motorcyclesProvider);
   }
 

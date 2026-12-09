@@ -5,7 +5,7 @@ import { addTripDistance, averageSpeedKmh, canRevertTrip, flagReasonFor } from '
 
 const tripSelect = {
   id: true, motorcycleId: true, clientTripId: true, status: true, source: true, startedAt: true, endedAt: true,
-  distanceMeters: true, durationSeconds: true, avgSpeedKmh: true, maxSpeedKmh: true, flagged: true, flagReason: true,
+  distanceMeters: true, durationSeconds: true, restSeconds: true, journeyId: true, avgSpeedKmh: true, maxSpeedKmh: true, flagged: true, flagReason: true,
   kmAdded: true, assignedAt: true, createdAt: true,
 };
 
@@ -38,11 +38,13 @@ export class TripsService {
     if (durationSeconds > 2 * 86_400) throw new BadRequestException({ code: 'TRIP_TOO_LONG', message: 'Trip cannot last more than 48 hours' });
     if (dto.motorcycleId && dto.notMine) throw new BadRequestException({ code: 'TRIP_ANSWER_CONFLICT', message: 'Choose a motorcycle or "not mine", not both' });
 
-    const avgSpeedKmh = averageSpeedKmh(dto.distanceMeters, durationSeconds);
+    const restSeconds = dto.restSeconds ?? 0;
+    if (restSeconds >= durationSeconds) throw new BadRequestException({ code: 'TRIP_INVALID_REST', message: 'Rest time must be shorter than the trip' });
+    const avgSpeedKmh = averageSpeedKmh(dto.distanceMeters, durationSeconds, restSeconds);
     const flagReason = flagReasonFor(avgSpeedKmh, dto.flagged === true, dto.flagReason);
     const trip = await this.prisma.db.trip.create({
       data: {
-        ownerId, clientTripId: dto.clientTripId, source: dto.source, startedAt, endedAt, durationSeconds,
+        ownerId, clientTripId: dto.clientTripId, source: dto.source, startedAt, endedAt, durationSeconds, restSeconds, journeyId: dto.journeyId ?? null,
         distanceMeters: dto.distanceMeters, avgSpeedKmh, maxSpeedKmh: Math.round(dto.maxSpeedKmh * 10) / 10,
         flagged: flagReason != null, flagReason,
         status: dto.notMine ? 'not_mine' : 'unassigned',

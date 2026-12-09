@@ -17,10 +17,14 @@ export function addTripDistance(carryMeters: number, distanceMeters: number): Od
   return { kmAdded: Math.floor(total / 1000), carryAfter: total % 1000 };
 }
 
-/** Average speed from distance and wall-clock duration; the server never trusts a client average. */
-export function averageSpeedKmh(distanceMeters: number, durationSeconds: number): number {
-  if (durationSeconds <= 0) return 0;
-  return Math.round((distanceMeters / durationSeconds) * 3.6 * 10) / 10;
+/**
+ * Average speed over the time actually riding: wall-clock duration minus stops (rest mode).
+ * The server never trusts a client average.
+ */
+export function averageSpeedKmh(distanceMeters: number, durationSeconds: number, restSeconds = 0): number {
+  const moving = durationSeconds - Math.max(0, restSeconds);
+  if (moving <= 0) return 0;
+  return Math.round((distanceMeters / moving) * 3.6 * 10) / 10;
 }
 
 /** Server-side flag on top of what the phone flagged (sustained speed seen in the raw fixes). */

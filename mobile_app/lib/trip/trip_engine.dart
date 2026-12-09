@@ -118,9 +118,17 @@ class TripSummary {
     required this.distanceMeters,
     required this.maxSpeedKmh,
     this.flagReason,
+    this.restSeconds = 0,
+    this.journeyId,
   });
 
   final String clientTripId;
+
+  /// Segments of one ride from home and back share this id (split by stops over 30 minutes).
+  final String? journeyId;
+
+  /// Time stopped in rest mode inside this trip; not counted in the average speed.
+  final int restSeconds;
 
   /// auto | manual
   final String source;
@@ -132,7 +140,8 @@ class TripSummary {
 
   bool get flagged => flagReason != null;
   Duration get duration => endedAt.difference(startedAt);
-  double get avgSpeedKmh => duration.inSeconds <= 0 ? 0 : distanceMeters / duration.inSeconds * 3.6;
+  Duration get movingDuration => duration - Duration(seconds: restSeconds);
+  double get avgSpeedKmh => movingDuration.inSeconds <= 0 ? 0 : distanceMeters / movingDuration.inSeconds * 3.6;
 
   Map<String, dynamic> toJson() => {
     'clientTripId': clientTripId,
@@ -143,6 +152,8 @@ class TripSummary {
     'maxSpeedKmh': double.parse(maxSpeedKmh.toStringAsFixed(1)),
     'flagged': flagged,
     if (flagReason != null) 'flagReason': flagReason,
+    'restSeconds': restSeconds,
+    if (journeyId != null) 'journeyId': journeyId,
   };
 
   factory TripSummary.fromJson(Map<String, dynamic> json) => TripSummary(
@@ -153,12 +164,15 @@ class TripSummary {
     distanceMeters: (json['distanceMeters'] as num).toInt(),
     maxSpeedKmh: (json['maxSpeedKmh'] as num?)?.toDouble() ?? 0,
     flagReason: json['flagReason'] as String?,
+    restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 0,
+    journeyId: json['journeyId'] as String?,
   );
 }
 
 /// Accumulates one trip from GPS readings and filters out what a motorbike cannot do.
 class TripRecorder {
-  TripRecorder({required this.clientTripId, required this.source, required this.startedAt});
+  TripRecorder({required this.clientTripId, required this.source, required this.startedAt, String? journeyId})
+      : journeyId = journeyId ?? clientTripId;
 
   /// Readings less accurate than this are ignored.
   static const maxAccuracy = 50.0;
@@ -177,8 +191,28 @@ class TripRecorder {
   final String clientTripId;
   final String source;
   final DateTime startedAt;
+  final String journeyId;
 
   final List<GeoFix> points = [];
+  Duration _rest = Duration.zero;
+
+  Duration get rest => _rest;
+
+  /// A stop (rest mode) that ended; its time is left out of the average speed.
+  void addRest(Duration stop) {
+    if (stop > Duration.zero) _rest += stop;
+  }
+
+  /// Puts the next reading's start at [fix] without adding distance: used after walking
+  /// (the bike did not move) and when resuming from a stop.
+  void reanchor(GeoFix fix) {
+    if (fix.accuracy > maxAccuracy) return;
+    final last = this.last;
+    if (last == null || distanceMeters(last.lat, last.lng, fix.lat, fix.lng) < math.max(8, fix.accuracy)) return;
+    points.add(fix);
+    _currentSpeedKmh = 0;
+    _fastSeconds = 0;
+  }
   double _distance = 0;
   double _maxSpeedKmh = 0;
   double _currentSpeedKmh = 0;
@@ -248,6 +282,9 @@ class TripRecorder {
       distanceMeters: _distance.round(),
       maxSpeedKmh: _maxSpeedKmh,
       flagReason: flagReason,
+      // Never all of the trip: the server needs some riding time.
+      restSeconds: math.min(_rest.inSeconds, math.max(0, endedAt.difference(startedAt).inSeconds - 1)),
+      journeyId: journeyId,
     );
   }
 
@@ -255,6 +292,8 @@ class TripRecorder {
     'clientTripId': clientTripId,
     'source': source,
     'startedAt': startedAt.toIso8601String(),
+    'journeyId': journeyId,
+    'restSeconds': _rest.inSeconds,
     'points': points.map((p) => p.toJson()).toList(),
   };
 
@@ -266,7 +305,9 @@ class TripRecorder {
         clientTripId: json['clientTripId'] as String,
         source: json['source'] as String,
         startedAt: DateTime.parse(json['startedAt'] as String),
+        journeyId: json['journeyId'] as String?,
       );
+      recorder._rest = Duration(seconds: (json['restSeconds'] as num?)?.toInt() ?? 0);
       for (final p in (json['points'] as List? ?? const [])) {
         recorder.add(GeoFix.fromJson(Map<String, dynamic>.from(p as Map)));
       }
@@ -276,6 +317,49 @@ class TripRecorder {
     }
   }
 }
+
+/// Notices the bike standing still: no movement beyond [radius] for [window].
+/// Readings while walking (motion sensor says on foot) do not count as the bike moving.
+class StillDetector {
+  static const window = Duration(minutes: 5);
+  static const radius = 30.0;
+
+  GeoFix? _anchor;
+  DateTime? _since;
+
+  DateTime? get since => _since;
+  GeoFix? get anchor => _anchor;
+
+  void reset() {
+    _anchor = null;
+    _since = null;
+  }
+
+  void update(GeoFix fix, {bool walking = false}) {
+    if (fix.accuracy > TripRecorder.maxAccuracy) return;
+    final anchor = _anchor;
+    if (anchor == null) {
+      _anchor = fix;
+      _since = fix.time;
+      return;
+    }
+    if (walking) return;
+    if (distanceMeters(anchor.lat, anchor.lng, fix.lat, fix.lng) > radius) {
+      _anchor = fix;
+      _since = fix.time;
+    }
+  }
+
+  bool isStill(DateTime now) => _since != null && now.difference(_since!) >= window;
+}
+
+/// During a stop the bike moves on when a reading is clearly away from where it stopped
+/// (low-power readings are rough, so their own error is added to the 50 m).
+bool movedAwayFrom(GeoFix stop, GeoFix fix) =>
+    distanceMeters(stop.lat, stop.lng, fix.lat, fix.lng) > 50 + fix.accuracy;
+
+/// Stops longer than this split the ride into segments (asked about together at home).
+const segmentSplitAfter = Duration(minutes: 30);
 
 /// Routes stay on the phone for 30 days after the trip (decision 2026-12-07); the summary on the
 /// server is kept until the user deletes it.
@@ -329,6 +413,10 @@ List<GeoFix> simulatedRoute(HomeZone home, DateTime start, {Duration step = cons
   at(outNorth + 5000, 0, accuracy: 12); // GPS jump: 5 km in 3 s, dropped.
   for (var e = 0.0; e <= 600; e += 25) {
     at(outNorth, e);
+  }
+  // A 6-minute stop (rest mode), e.g. buying coffee.
+  for (var i = 0; i < 120; i++) {
+    at(outNorth + (i.isEven ? 2 : -2), 600);
   }
   // Back the same way.
   for (var e = 600.0; e >= 0; e -= 25) {

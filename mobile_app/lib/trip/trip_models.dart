@@ -16,6 +16,8 @@ class TripRecord {
     this.motorcycleId,
     this.flagReason,
     this.kmAdded,
+    this.restSeconds = 0,
+    this.journeyId,
   });
 
   final String id;
@@ -33,6 +35,12 @@ class TripRecord {
   final String? motorcycleId;
   final String? flagReason;
   final int? kmAdded;
+
+  /// Time stopped (rest mode) inside the trip; left out of the average speed.
+  final int restSeconds;
+
+  /// Segments of one ride from home and back share this id.
+  final String? journeyId;
 
   bool get flagged => flagReason != null;
 
@@ -52,6 +60,8 @@ class TripRecord {
       motorcycleId: json['motorcycleId']?.toString(),
       flagReason: json['flagged'] == true ? (json['flagReason']?.toString() ?? 'Kecepatan tidak wajar') : null,
       kmAdded: json['kmAdded'] is num ? (json['kmAdded'] as num).toInt() : null,
+      restSeconds: number(json['restSeconds']).round(),
+      journeyId: json['journeyId']?.toString(),
     );
   }
 }
@@ -59,7 +69,15 @@ class TripRecord {
 /// A finished trip waiting for "Tadi pakai motor apa?".
 /// [serverId] is null while the summary is still waiting to be uploaded (no network).
 class PendingTrip {
-  const PendingTrip({required this.clientTripId, required this.startedAt, required this.endedAt, required this.distanceMeters, this.serverId, this.flagReason});
+  const PendingTrip({
+    required this.clientTripId,
+    required this.startedAt,
+    required this.endedAt,
+    required this.distanceMeters,
+    this.serverId,
+    this.flagReason,
+    this.journeyId,
+  });
 
   final String clientTripId;
   final String? serverId;
@@ -67,6 +85,11 @@ class PendingTrip {
   final DateTime endedAt;
   final int distanceMeters;
   final String? flagReason;
+  final String? journeyId;
+
+  /// Segments answered together: the same ride from home and back.
+  bool sameJourney(PendingTrip other) =>
+      other.clientTripId == clientTripId || (journeyId != null && other.journeyId == journeyId);
 
   factory PendingTrip.fromRecord(TripRecord r) => PendingTrip(
     clientTripId: r.clientTripId,
@@ -75,6 +98,7 @@ class PendingTrip {
     endedAt: r.endedAt,
     distanceMeters: r.distanceMeters,
     flagReason: r.flagReason,
+    journeyId: r.journeyId,
   );
 
   factory PendingTrip.fromSummary(TripSummary s) => PendingTrip(
@@ -83,8 +107,12 @@ class PendingTrip {
     endedAt: s.endedAt,
     distanceMeters: s.distanceMeters,
     flagReason: s.flagReason,
+    journeyId: s.journeyId,
   );
 }
+
+/// Rides among [trips]: segments of the same ride count once.
+int rideCount(List<PendingTrip> trips) => {for (final p in trips) p.journeyId ?? p.clientTripId}.length;
 
 String formatTripKm(int meters) {
   final km = meters / 1000;

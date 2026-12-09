@@ -19,6 +19,8 @@ describe('trip odometer math', () => {
   it('computes average speed from distance and duration', () => {
     expect(averageSpeedKmh(10_000, 1_200)).toBe(30);
     expect(averageSpeedKmh(500, 0)).toBe(0);
+    // 10 km in 30 min with a 10 min stop: 30 km/h over the 20 min of riding.
+    expect(averageSpeedKmh(10_000, 1_800, 600)).toBe(30);
   });
 
   it('flags averages that are not plausible for a motorbike, and keeps the phone flag', () => {

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter_activity_recognition/flutter_activity_recognition.dart' as ar;
 import 'package:geolocator/geolocator.dart';
 
 import 'trip_engine.dart';
@@ -15,13 +17,24 @@ enum LocationAccess {
   always,
 }
 
+/// What the readings are for, which sets how precise and how often they are.
+enum TrackingMode {
+  /// Waiting to leave the home circle: sparse, medium accuracy.
+  monitor,
+
+  /// Riding: precise readings every few metres.
+  record,
+
+  /// Stopped (rest mode): GPS chip off, rough network readings once a minute.
+  rest,
+}
+
 abstract class LocationSource {
   Future<LocationAccess> requestAccess();
   Future<GeoFix?> current();
 
-  /// Readings until cancelled. [recording] asks for frequent, precise readings; otherwise
-  /// readings are sparse (only to notice leaving the home circle) to save battery.
-  Stream<GeoFix> watch({required bool recording});
+  /// Readings until cancelled. [lowBattery] (under 20%) lowers accuracy while riding.
+  Stream<GeoFix> watch(TrackingMode mode, {bool lowBattery = false});
 }
 
 GeoFix _fix(Position p) => GeoFix(
@@ -69,34 +82,57 @@ class DeviceLocationSource implements LocationSource {
   }
 
   @override
-  Stream<GeoFix> watch({required bool recording}) {
+  Stream<GeoFix> watch(TrackingMode mode, {bool lowBattery = false}) {
+    final accuracy = switch (mode) {
+      TrackingMode.record => lowBattery ? LocationAccuracy.medium : LocationAccuracy.high,
+      TrackingMode.monitor => LocationAccuracy.medium,
+      // Network/cell position only: the GPS chip stays off while stopped.
+      TrackingMode.rest => LocationAccuracy.low,
+    };
+    // Readings come per distance moved, so their density follows the ride.
+    final distanceFilter = switch (mode) {
+      TrackingMode.record => lowBattery ? 20 : 10,
+      TrackingMode.monitor => 25,
+      TrackingMode.rest => 50,
+    };
+    final interval = switch (mode) {
+      TrackingMode.record => Duration(seconds: lowBattery ? 10 : 3),
+      TrackingMode.monitor => const Duration(seconds: 15),
+      TrackingMode.rest => const Duration(seconds: 60),
+    };
     final LocationSettings settings;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       settings = AndroidSettings(
-        accuracy: recording ? LocationAccuracy.high : LocationAccuracy.medium,
-        distanceFilter: recording ? 5 : 25,
-        intervalDuration: Duration(seconds: recording ? 3 : 15),
+        accuracy: accuracy,
+        distanceFilter: distanceFilter,
+        intervalDuration: interval,
         foregroundNotificationConfig: ForegroundNotificationConfig(
           notificationChannelName: 'Perjalanan',
-          notificationTitle: recording ? 'Sedang merekam perjalanan' : 'Rekam perjalanan otomatis aktif',
-          notificationText: recording
-              ? 'Rekaman selesai saat kamu kembali ke titik rumah.'
-              : 'Rekaman mulai sendiri saat kamu keluar dari lingkaran rumah.',
+          notificationTitle: switch (mode) {
+            TrackingMode.record => 'Sedang merekam perjalanan',
+            TrackingMode.rest => 'Istirahat, rekaman dijeda',
+            TrackingMode.monitor => 'Rekam perjalanan otomatis aktif',
+          },
+          notificationText: switch (mode) {
+            TrackingMode.record => 'Rekaman selesai saat kamu kembali ke titik rumah.',
+            TrackingMode.rest => 'Rekaman lanjut sendiri saat motor jalan lagi.',
+            TrackingMode.monitor => 'Rekaman mulai sendiri saat kamu keluar dari lingkaran rumah.',
+          },
           setOngoing: true,
-          enableWakeLock: recording,
+          enableWakeLock: mode == TrackingMode.record,
         ),
       );
     } else if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS)) {
       settings = AppleSettings(
-        accuracy: recording ? LocationAccuracy.bestForNavigation : LocationAccuracy.medium,
-        distanceFilter: recording ? 5 : 25,
+        accuracy: mode == TrackingMode.record && !lowBattery ? LocationAccuracy.bestForNavigation : accuracy,
+        distanceFilter: distanceFilter,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
         showBackgroundLocationIndicator: true,
       );
     } else {
-      settings = LocationSettings(accuracy: recording ? LocationAccuracy.high : LocationAccuracy.medium, distanceFilter: recording ? 5 : 25);
+      settings = LocationSettings(accuracy: accuracy, distanceFilter: distanceFilter);
     }
     return Geolocator.getPositionStream(locationSettings: settings).map(_fix);
   }
@@ -123,7 +159,7 @@ class SimulatedLocationSource implements LocationSource {
   }
 
   @override
-  Stream<GeoFix> watch({required bool recording}) {
+  Stream<GeoFix> watch(TrackingMode mode, {bool lowBattery = false}) {
     final running = _replay;
     if (running != null) return running.stream;
     final zone = home();
@@ -143,5 +179,75 @@ class SimulatedLocationSource implements LocationSource {
       controller.add(fixes[index++]);
     });
     return controller.stream;
+  }
+}
+
+/// What the phone's motion sensor says the rider is doing.
+enum Motion { vehicle, onFoot, still, unknown }
+
+abstract class MotionSource {
+  /// Asks for the motion permission; call while the app is on screen.
+  Future<bool> requestAccess();
+
+  /// Readings until cancelled; empty where the phone has no motion sensor or permission.
+  Stream<Motion> watch();
+}
+
+/// No motion sensor (desktop, simulation): rest mode then relies on location alone.
+class NoMotionSource implements MotionSource {
+  const NoMotionSource();
+
+  @override
+  Future<bool> requestAccess() async => false;
+
+  @override
+  Stream<Motion> watch() => const Stream.empty();
+}
+
+/// Android Activity Recognition / iOS Core Motion. Not available on desktop: no readings.
+class DeviceMotionSource implements MotionSource {
+  static bool get _supported =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+  @override
+  Future<bool> requestAccess() async {
+    if (!_supported) return false;
+    try {
+      var permission = await ar.FlutterActivityRecognition.instance.checkPermission();
+      if (permission == ar.ActivityPermission.DENIED) {
+        permission = await ar.FlutterActivityRecognition.instance.requestPermission();
+      }
+      return permission == ar.ActivityPermission.GRANTED;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Stream<Motion> watch() async* {
+    if (!_supported) return;
+    try {
+      if (await ar.FlutterActivityRecognition.instance.checkPermission() != ar.ActivityPermission.GRANTED) return;
+    } catch (_) {
+      return;
+    }
+    yield* ar.FlutterActivityRecognition.instance.activityStream
+        .handleError((Object _) {})
+        .where((a) => a.confidence != ar.ActivityConfidence.LOW)
+        .map((a) => switch (a.type) {
+              ar.ActivityType.IN_VEHICLE || ar.ActivityType.ON_BICYCLE => Motion.vehicle,
+              ar.ActivityType.WALKING || ar.ActivityType.RUNNING => Motion.onFoot,
+              ar.ActivityType.STILL => Motion.still,
+              _ => Motion.unknown,
+            });
+  }
+}
+
+/// Battery level in percent, or null where the phone does not report it.
+Future<int?> deviceBatteryLevel() async {
+  try {
+    return await Battery().batteryLevel;
+  } catch (_) {
+    return null;
   }
 }

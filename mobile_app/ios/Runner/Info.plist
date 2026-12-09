@@ -70,6 +70,8 @@
 	<string>Lokasi dipakai untuk merekam jarak perjalanan motor. Rute hanya disimpan di HP ini.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Lokasi di latar belakang dipakai untuk mulai merekam otomatis saat kamu keluar dari lingkaran rumah. Rute hanya disimpan di HP ini.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Sensor gerak dipakai saat istirahat di perjalanan: rekaman lanjut sendiri saat motor jalan lagi, dan jalan kaki tidak dihitung, sambil GPS dimatikan untuk hemat baterai.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

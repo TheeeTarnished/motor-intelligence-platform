@@ -87,16 +87,25 @@ class _TripCardState extends ConsumerState<TripCard> {
     final children = <Widget>[];
     if (trip.recording) {
       final elapsed = trip.startedAt == null ? Duration.zero : DateTime.now().difference(trip.startedAt!);
+      final restSince = trip.restSince;
       children.addAll([
         Row(children: [
-          const Icon(Icons.fiber_manual_record, color: AppPalette.danger, size: 14),
+          Icon(trip.resting ? Icons.pause_circle_filled : Icons.fiber_manual_record,
+              color: trip.resting ? AppPalette.warning : AppPalette.danger, size: trip.resting ? 18 : 14),
           const SizedBox(width: 6),
-          const Expanded(child: Text('Sedang merekam perjalanan', style: TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(
+            child: Text(trip.resting ? 'Istirahat, rekaman dijeda' : 'Sedang merekam perjalanan',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
           if (trip.simulation) const _SimulationBadge(),
         ]),
         const SizedBox(height: 4),
         Text(
-          trip.recordingSource == 'auto' ? 'Mulai otomatis saat keluar dari lingkaran rumah.' : 'Dimulai manual.',
+          restSince != null
+              ? 'Berhenti sejak ${DateFormat('HH.mm').format(restSince)}. GPS dihemat, rekaman lanjut sendiri saat motor jalan lagi.'
+              : trip.recordingSource == 'auto'
+                  ? 'Mulai otomatis saat keluar dari lingkaran rumah.'
+                  : 'Dimulai manual.',
           style: const TextStyle(color: AppPalette.muted, fontSize: 12),
         ),
         const SizedBox(height: 14),
@@ -148,6 +157,7 @@ class _TripCardState extends ConsumerState<TripCard> {
       ]);
     }
     if (trip.unanswered.isNotEmpty) {
+      final rides = rideCount(trip.unanswered);
       children.addAll([
         const SizedBox(height: 12),
         Material(
@@ -156,7 +166,7 @@ class _TripCardState extends ConsumerState<TripCard> {
           child: ListTile(
             dense: true,
             leading: const Icon(Icons.help_outline, color: AppPalette.warning),
-            title: Text('${trip.unanswered.length} perjalanan belum dipilih motornya'),
+            title: Text('$rides perjalanan belum dipilih motornya'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showTripAnswerSheet(context, trip.unanswered.first),
           ),
@@ -244,6 +254,15 @@ class _TripAnswerSheetState extends ConsumerState<TripAnswerSheet> {
     final motorcycles = ref.watch(motorcyclesProvider);
     final last = ref.watch(tripControllerProvider.select((s) => s.lastMotorcycleId));
     final trip = widget.trip;
+    // A ride split by long stops is asked about once, for all its segments.
+    final segments = [
+      trip,
+      ...ref.watch(tripControllerProvider.select((s) => s.unanswered)).where((p) => p.clientTripId != trip.clientTripId && p.sameJourney(trip)),
+    ];
+    final meters = segments.fold<int>(0, (sum, p) => sum + p.distanceMeters);
+    final startedAt = segments.map((p) => p.startedAt).reduce((a, b) => a.isBefore(b) ? a : b);
+    final endedAt = segments.map((p) => p.endedAt).reduce((a, b) => a.isAfter(b) ? a : b);
+    final flagReason = segments.map((p) => p.flagReason).nonNulls.firstOrNull;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -281,10 +300,11 @@ class _TripAnswerSheetState extends ConsumerState<TripAnswerSheet> {
                 const Text('Tadi pakai motor apa?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
                 const SizedBox(height: 4),
                 Text(
-                  '${formatTripKm(trip.distanceMeters)} · ${formatTripDuration(trip.endedAt.difference(trip.startedAt))} · ${_when.format(trip.startedAt)}',
+                  '${formatTripKm(meters)} · ${formatTripDuration(endedAt.difference(startedAt))} · ${_when.format(startedAt)}'
+                  '${segments.length > 1 ? '\n${segments.length} bagian (dipisah berhenti lama), jawaban berlaku untuk semuanya' : ''}',
                   style: const TextStyle(color: AppPalette.muted),
                 ),
-                if (trip.flagReason case final reason?) ...[
+                if (flagReason case final reason?) ...[
                   const SizedBox(height: 10),
                   Row(children: [
                     const Icon(Icons.warning_amber_rounded, color: AppPalette.warning, size: 20),
@@ -632,7 +652,8 @@ class _TripHistoryScreenState extends ConsumerState<TripHistoryScreen> {
                           subtitle: Text(
                             '${_when.format(t.startedAt)}\n'
                             '${t.status == 'assigned' ? names[t.motorcycleId] ?? 'Motor' : _statusLabels[t.status]}'
-                            ' · rata-rata ${t.avgSpeedKmh.round()} km/j',
+                            ' · rata-rata ${t.avgSpeedKmh.round()} km/j'
+                            '${t.restSeconds >= 60 ? ' · istirahat ${formatTripDuration(Duration(seconds: t.restSeconds))}' : ''}',
                           ),
                           isThreeLine: true,
                           trailing: const Icon(Icons.chevron_right),
@@ -760,6 +781,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               const SizedBox(height: 12),
               Text('Kecepatan tertinggi ${t.maxSpeedKmh.round()} km/j · ${t.source == 'auto' ? 'rekam otomatis' : 'rekam manual'}',
                   style: const TextStyle(color: AppPalette.muted)),
+              if (t.restSeconds >= 60) ...[
+                const SizedBox(height: 6),
+                Text('Istirahat ${formatTripDuration(Duration(seconds: t.restSeconds))} (tidak dihitung ke rata-rata)',
+                    style: const TextStyle(color: AppPalette.muted)),
+              ],
               const SizedBox(height: 6),
               Text(
                 switch (t.status) {

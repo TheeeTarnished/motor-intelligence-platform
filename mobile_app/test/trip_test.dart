@@ -86,10 +86,10 @@ class _FakeRepo extends MotorRepository {
   ];
 }
 
-/// Feeds readings on demand.
+/// Feeds readings on demand and remembers how they were asked for.
 class _ManualSource implements LocationSource {
   final _controller = StreamController<GeoFix>.broadcast();
-  int watchCalls = 0;
+  final watched = <(TrackingMode, bool)>[];
 
   void emit(GeoFix fix) => _controller.add(fix);
 
@@ -98,10 +98,21 @@ class _ManualSource implements LocationSource {
   @override
   Future<GeoFix?> current() async => null;
   @override
-  Stream<GeoFix> watch({required bool recording}) {
-    watchCalls += 1;
+  Stream<GeoFix> watch(TrackingMode mode, {bool lowBattery = false}) {
+    watched.add((mode, lowBattery));
     return _controller.stream;
   }
+}
+
+class _ManualMotion implements MotionSource {
+  final _controller = StreamController<Motion>.broadcast();
+
+  void emit(Motion motion) => _controller.add(motion);
+
+  @override
+  Future<bool> requestAccess() async => true;
+  @override
+  Stream<Motion> watch() => _controller.stream;
 }
 
 void main() {
@@ -158,6 +169,34 @@ void main() {
     expect(routeExpired(const [], now), isTrue);
   });
 
+  group('stops', () {
+    test('standing still for 5 minutes is a stop; walking around does not move the bike', () {
+      final still = StillDetector();
+      still.update(at(1000, 0, 0));
+      still.update(at(1010, 5, 120));
+      expect(still.isStill(t0.add(const Duration(minutes: 4))), isFalse);
+      expect(still.isStill(t0.add(const Duration(minutes: 5))), isTrue);
+      // Walking 200 m to a shop keeps the stop where the bike is.
+      still.update(at(1200, 0, 200), walking: true);
+      expect(still.since, t0);
+      // Riding off moves it.
+      still.update(at(1300, 0, 400));
+      expect(still.since, t0.add(const Duration(seconds: 400)));
+    });
+
+    test('rest time is left out of the average speed', () {
+      final rec = TripRecorder(clientTripId: 'trip-test-0010', source: 'manual', startedAt: t0);
+      for (var i = 0; i <= 40; i++) {
+        rec.add(at(i * 25.0, 0, i * 3)); // 1 km in 2 minutes = 30 km/h
+      }
+      rec.addRest(const Duration(minutes: 10));
+      final summary = rec.finish(t0.add(const Duration(minutes: 12)))!;
+      expect(summary.restSeconds, 600);
+      expect(summary.avgSpeedKmh, closeTo(30, 0.5));
+      expect(summary.toJson()['journeyId'], 'trip-test-0010');
+    });
+  });
+
   group('home circle', () {
     test('edge drift does not start a trip; leaving and coming back are each detected once', () {
       final fence = GeofenceWatcher(home);
@@ -193,11 +232,15 @@ void main() {
     late ProviderContainer container;
     late _FakeRepo repo;
     late _ManualSource source;
+    late _ManualMotion motion;
     late MemoryTripStorage storage;
+    int? battery;
 
     setUp(() async {
       repo = _FakeRepo();
       source = _ManualSource();
+      motion = _ManualMotion();
+      battery = 80;
       storage = MemoryTripStorage();
       await storage.write('settings', {'home': home.toJson(), 'autoEnabled': true, 'lastMotorcycleId': 'm-2'});
       container = ProviderContainer(overrides: [
@@ -205,6 +248,8 @@ void main() {
         motorRepositoryProvider.overrideWithValue(repo),
         deviceLocationProvider.overrideWithValue(source),
         tripStorageFactoryProvider.overrideWithValue((_) => storage),
+        deviceMotionProvider.overrideWithValue(motion),
+        batteryLevelProvider.overrideWithValue(() async => battery),
       ]);
       container.listen(tripControllerProvider, (_, _) {});
       await container.read(authProvider.future);
@@ -242,6 +287,9 @@ void main() {
       final sent = repo.uploaded.single;
       expect(sent.keys, isNot(contains('points')));
       expect(sent['distanceMeters'], greaterThan(3000));
+      // The sample route's 6-minute coffee stop went into rest mode and is not riding time.
+      expect(source.watched.map((w) => w.$1), contains(TrackingMode.rest));
+      expect(sent['restSeconds'], greaterThanOrEqualTo(300));
       final route2 = await container.read(tripControllerProvider.notifier).route(sent['clientTripId'] as String);
       expect(route2.length, greaterThan(50));
 
@@ -280,6 +328,108 @@ void main() {
       await controller.answer(pending, null);
       expect(repo.uploaded.single['notMine'], isTrue);
       expect(await storage.read('outbox'), isEmpty);
+    });
+
+    /// A manual ride 1 km north of home, then [stopMinutes] standing still with a reading each minute.
+    Future<DateTime> rideAndStop(DateTime start, int stopMinutes) async {
+      await container.read(tripControllerProvider.notifier).startManual();
+      for (var i = 0; i <= 40; i++) {
+        source.emit(GeoFix(lat: home.lat + (1000 + i * 25) / 111320, lng: home.lng, time: start.add(Duration(seconds: i * 3))));
+        await pumpEventQueue(times: 2);
+      }
+      final stoppedAt = start.add(const Duration(seconds: 120));
+      for (var m = 1; m <= stopMinutes; m++) {
+        source.emit(GeoFix(lat: home.lat + (2000 + (m.isEven ? 3 : -3)) / 111320, lng: home.lng, time: stoppedAt.add(Duration(minutes: m)), accuracy: 30));
+        await pumpEventQueue(times: 2);
+      }
+      return stoppedAt.add(Duration(minutes: stopMinutes));
+    }
+
+    Future<DateTime> rideOn(DateTime from, {int steps = 20}) async {
+      for (var i = 1; i <= steps; i++) {
+        source.emit(GeoFix(lat: home.lat + (2000 + i * 25) / 111320, lng: home.lng, time: from.add(Duration(seconds: i * 3))));
+        await pumpEventQueue(times: 2);
+      }
+      return from.add(Duration(seconds: steps * 3));
+    }
+
+    test('a 6-minute stop switches GPS to rest mode; riding on resumes and the stop is not riding time', () async {
+      final controller = container.read(tripControllerProvider.notifier);
+      final start = DateTime.now();
+      final stopEnd = await rideAndStop(start, 6);
+      final resting = container.read(tripControllerProvider);
+      expect(resting.phase, TripPhase.resting);
+      expect(resting.restSince, isNotNull);
+      expect(source.watched.last, (TrackingMode.rest, false));
+      expect((await storage.read('journey') as Map)['restSince'], isNotNull);
+
+      final end = await rideOn(stopEnd);
+      expect(container.read(tripControllerProvider).phase, TripPhase.recording);
+      expect(source.watched.last.$1, TrackingMode.record);
+      await controller.finish(at: end);
+
+      final sent = repo.uploaded.single;
+      expect(sent['distanceMeters'], closeTo(1500, 30));
+      expect(sent['restSeconds'], greaterThanOrEqualTo(360));
+      final summary = TripSummary.fromJson(sent);
+      expect(summary.avgSpeedKmh, greaterThan(25)); // riding speed, not diluted by the stop
+    });
+
+    test('the motion sensor resumes a rest; walking is not counted as riding', () async {
+      final start = DateTime.now();
+      final stopEnd = await rideAndStop(start, 6);
+      expect(container.read(tripControllerProvider).phase, TripPhase.resting);
+
+      // Walking away from the bike with the phone: still resting, no distance.
+      motion.emit(Motion.onFoot);
+      await pumpEventQueue();
+      source.emit(GeoFix(lat: home.lat + 2300 / 111320, lng: home.lng, time: stopEnd.add(const Duration(minutes: 1)), accuracy: 20));
+      await pumpEventQueue(times: 2);
+      expect(container.read(tripControllerProvider).phase, TripPhase.resting);
+
+      motion.emit(Motion.vehicle);
+      await pumpEventQueue(times: 2);
+      expect(container.read(tripControllerProvider).phase, TripPhase.recording);
+
+      // While riding, readings taken on foot do not add distance.
+      final before = container.read(tripControllerProvider).distanceMeters;
+      motion.emit(Motion.onFoot);
+      await pumpEventQueue();
+      await rideOn(stopEnd.add(const Duration(minutes: 2)), steps: 8);
+      expect(container.read(tripControllerProvider).distanceMeters, before);
+    });
+
+    test('a stop over 30 minutes splits the ride; both segments are asked about once and answered together', () async {
+      final controller = container.read(tripControllerProvider.notifier);
+      final start = DateTime.now();
+      final stopEnd = await rideAndStop(start, 31);
+      var state = container.read(tripControllerProvider);
+      expect(state.phase, TripPhase.resting);
+      expect(repo.uploaded, hasLength(1)); // first segment closed and uploaded
+      expect(state.askVersion, 0); // not asked yet: still away from home
+      expect(state.distanceMeters, closeTo(1000, 30));
+
+      final end = await rideOn(stopEnd);
+      await controller.finish(at: end);
+      state = container.read(tripControllerProvider);
+      expect(state.askVersion, 1);
+      expect(repo.uploaded, hasLength(2));
+      final journeys = repo.uploaded.map((s) => s['journeyId']).toSet();
+      expect(journeys, hasLength(1));
+      expect(state.unanswered, hasLength(2));
+      expect(rideCount(state.unanswered), 1);
+
+      await controller.answer(state.unanswered.first, 'm-2');
+      expect(repo.answers, hasLength(2));
+      expect(repo.answers.values.toSet(), {'m-2'});
+      expect(container.read(tripControllerProvider).unanswered, isEmpty);
+    });
+
+    test('battery under 20% lowers GPS accuracy while riding', () async {
+      battery = 15;
+      await container.read(tripControllerProvider.notifier).startManual();
+      await pumpEventQueue(times: 4);
+      expect(source.watched.last, (TrackingMode.record, true));
     });
 
     testWidgets('"Tadi pakai motor apa?" preselects the motorcycle used last and offers "Bukan motor saya"', (tester) async {

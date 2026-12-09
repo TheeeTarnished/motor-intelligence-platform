@@ -13,6 +13,10 @@ export class CreateTripDto {
   /** Up to 2000 km in one trip. */
   @IsInt() @Min(0) @Max(2_000_000) distanceMeters!: number;
   @IsNumber() @Min(0) @Max(400) maxSpeedKmh!: number;
+  /** Time stopped in rest mode during this trip. */
+  @IsOptional() @IsInt() @Min(0) @Max(172_800) restSeconds?: number;
+  /** Segments of one ride (split by long stops) share this id. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) journeyId?: string;
   @IsOptional() @IsBoolean() flagged?: boolean;
   @IsOptional() @IsString() @MaxLength(200) flagReason?: string;
   /** Answer already given on the phone; omitted = ask later ("belum dipilih"). */
