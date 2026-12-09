@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsString()
@@ -27,6 +27,32 @@ export class LoginDto {
 
   @IsString()
   @MinLength(1)
+  @MaxLength(128)
+  password!: string;
+}
+
+export class ChallengeDto {
+  @IsUUID()
+  challengeId!: string;
+}
+
+export class VerifyCodeDto extends ChallengeDto {
+  @Matches(/^\d{6}$/, { message: 'Kode harus 6 angka' })
+  code!: string;
+}
+
+export class ForgotPasswordDto {
+  @IsEmail()
+  @MaxLength(255)
+  email!: string;
+}
+
+export class ResetPasswordDto extends ForgotPasswordDto {
+  @Matches(/^\d{6}$/, { message: 'Kode harus 6 angka' })
+  code!: string;
+
+  @IsString()
+  @MinLength(8)
   @MaxLength(128)
   password!: string;
 }

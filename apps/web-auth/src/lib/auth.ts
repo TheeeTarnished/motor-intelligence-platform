@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
 
 /**
- * NestJS routes return the standard { success: true, data: ... } envelope. Auth
- * data is { user, accessToken, refreshToken, tokenType, expiresIn }; expiresIn is
- * the access TTL (15m), and the refresh TTL (30d) is currently only present in the
- * refresh JWT exp claim. Register creates a backend session too; this web flow
- * intentionally revokes it and asks the user to log in manually. Tokens never go to
- * the browser in JSON. Optional explicit expiry fields are supported for evolution.
+ * NestJS routes return the standard { success: true, data: ... } envelope. Session
+ * data (verify-code, refresh) is { user, accessToken, refreshToken, tokenType, expiresIn };
+ * expiresIn is the access TTL (15m). Login and register only return an email-code
+ * challenge (see forwardCodeChallenge). Tokens never go to the browser in JSON.
+ * Optional explicit expiry fields are supported for evolution.
  */
 export const API_BASE_URL = (
   process.env.API_BASE_URL ?? 'http://localhost:3001/api/v1'
@@ -166,4 +165,43 @@ export function backendError(body: unknown, fallback: string): string {
 
 export function proxyError(status: number, message: string): NextResponse {
   return NextResponse.json({ message }, { status });
+}
+
+/**
+ * Login and register no longer return tokens: the API emails a 6-digit code and answers
+ * { codeRequired, challengeId, email, expiresIn }. The browser only needs the challenge id
+ * to send the code to /api/auth/verify-code, which then sets the session cookies.
+ */
+export async function forwardCodeChallenge(path: '/auth/login' | '/auth/register', body: unknown, fallback: string): Promise<NextResponse> {
+  try {
+    const upstream = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const responseBody = await readJson(upstream);
+    if (!upstream.ok) return proxyError(upstream.status, backendError(responseBody, fallback));
+    const data = authEnvelopeData(responseBody) as Record<string, unknown> | null;
+    if (!data || data.codeRequired !== true || typeof data.challengeId !== 'string') {
+      return proxyError(502, 'Respons backend belum sesuai kontrak kode email.');
+    }
+    return NextResponse.json({
+      codeRequired: true,
+      challengeId: data.challengeId,
+      email: data.email,
+      message: 'Kode 6 angka sudah dikirim ke email Anda.',
+    });
+  } catch {
+    return proxyError(502, 'Layanan belum dapat dihubungi. Coba lagi nanti.');
+  }
+}
+
+export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await request.json();
+    return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
 }

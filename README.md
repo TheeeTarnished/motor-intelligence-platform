@@ -74,10 +74,14 @@ Next.js auth website ─────┘                              │
 
 ### Autentikasi
 
-- Registrasi web memakai nama, email, dan password; tanpa OTP.
-- Halaman login dan register Flutter terpisah (`mobile_app/lib/ui/auth/`), satu langkah tanpa OTP atau verifikasi email, memakai komponen reusable dan carousel ilustrasi motor; autentikasi tetap memakai endpoint NestJS yang sama.
+- Daftar memakai nama, email, dan password. Daftar dan masuk sama-sama selesai setelah pengguna mengetik **kode 6 angka yang dikirim ke emailnya** (berlaku 10 menit, maksimal 5 kali salah, maksimal 5 kode per jam, bisa kirim ulang). Tanpa kode tidak ada token, sehingga email asal-asalan tidak bisa dipakai masuk. Kode pertama yang benar mengisi `User.emailVerifiedAt`.
+- Login dengan nomor HP + OTP **tidak** dibuat (dibatalkan pemilik proyek, 2026-12-06).
+- **Lupa kata sandi** memakai kode 6 angka lewat email (bukan link, agar mudah dipakai di aplikasi): berlaku 30 menit, sekali pakai, disimpan sebagai HMAC, maksimal 3 per jam, dan jawabannya selalu netral ("Jika email terdaftar, kode ... sudah dikirim"). Setelah reset, semua refresh token dicabut dan `User.sessionsRevokedAt` membuat access token lama langsung ditolak.
+- Email dikirim lewat SMTP (`SMTP_*` di `.env`, misalnya Gmail App Password atau Resend). Jika `SMTP_HOST` kosong di development, kode ditulis ke log API (`docker logs motor-intelligence-platform-api-1`); di production tanpa SMTP permintaan kode ditolak.
+- Halaman Flutter: login, register, `VerifyCodeScreen` (`/verify-code`), dan `ForgotPasswordScreen` (`/forgot-password`) di `mobile_app/lib/ui/auth/`. Web Next.js menampilkan langkah kode yang sama di halaman masuk/daftar.
+- **Akun Demo** masuk lewat `POST /auth/demo` tanpa kode ke akun bersama `demo@motorintelligence.com`. Endpoint ini aktif di luar production dan mati di production kecuali `AUTH_DEMO_ENABLED=true`. Akun demo tidak bisa masuk dengan password dan tidak pernah dikirimi email.
 - Login web/mobile menggunakan database akun yang sama.
-- Backend menerbitkan access token berumur pendek dan refresh token yang dirotasi, tersimpan dalam bentuk hash.
+- Backend menerbitkan access token berumur pendek (15 menit) dan refresh token yang dirotasi, tersimpan dalam bentuk hash; logout mencabut refresh token.
 - Web meneruskan token melalui cookie `HttpOnly`, `SameSite=Lax` dan `Secure` di production.
 - Flutter menyimpan token menggunakan secure storage.
 - Backend memvalidasi identitas dan kepemilikan resource pada endpoint privat.
@@ -111,7 +115,7 @@ Detail durasi refresh ditetapkan pada implementasi awal, dapat dikonfigurasi/dir
 
 `prisma/schema.prisma` memuat kelompok model berikut:
 
-- **User, RefreshToken** — akun, password hash, serta refresh token hash/expiry/revocation.
+- **User, RefreshToken, EmailCode** — akun (password hash, `emailVerifiedAt`, `sessionsRevokedAt`), refresh token hash/expiry/revocation, serta kode email sekali pakai (HMAC, tujuan `sign_in`/`reset_password`, kedaluwarsa, jumlah percobaan).
 - **Motorcycle, MotorcycleComponent, Component** — kendaraan dan kompatibilitas komponen.
 - **OdometerLog** — catatan odometer.
 - **MaintenanceRule** — interval, profil kendaraan yang berlaku, referensi sumber dan versi.
@@ -224,7 +228,7 @@ flutter pub get
 flutter run -d windows
 ```
 
-Aplikasi desktop otomatis memakai `http://localhost:3001/api/v1`. API harus hidup terlebih dahulu; jika belum ada `.env.mip.local`, siapkan dengan `./scripts/setup-local.ps1`. Dari halaman masuk, pilih **Daftar Akun Baru** untuk membuka halaman pendaftaran atau **Masuk Cepat (Akun Demo)** untuk masuk dengan akun demo. Akun demo memakai `demo@motorintelligence.com` / `DemoPass123`; tautan demo akan membuat akun tersebut secara otomatis hanya jika login gagal karena akun belum ada, dan tetap melewati autentikasi backend (tanpa bypass validasi). Data akun dan kendaraan demo tersimpan di database development lokal. Gambar carousel di `mobile_app/assets/images/motorcycles/` (`motorcycle_01-04.png`: PCX160, Vario 125, Scoopy, Genio) adalah foto katalog resmi **milik PT Astra Honda Motor** dari astra-honda.com, PNG transparan 1200x900, dipakai hanya untuk keperluan tugas kuliah (repo privat, bukan aplikasi publik); jangan dipakai komersial atau dipublikasikan tanpa izin pemiliknya. Skrip `mobile_app/tool/generate_placeholder_motorcycles.ps1` akan menimpa gambar ini dengan placeholder bila dijalankan.ps1` atau ganti dengan foto resmi yang sudah berlisensi.
+Aplikasi desktop otomatis memakai `http://localhost:3001/api/v1`. API harus hidup terlebih dahulu; jika belum ada `.env.mip.local`, siapkan dengan `./scripts/setup-local.ps1`. Dari halaman masuk, pilih **Daftar Akun Baru** untuk membuka halaman pendaftaran atau **Masuk Cepat (Akun Demo)** untuk masuk dengan akun demo. Akun demo `demo@motorintelligence.com` masuk lewat `POST /auth/demo` tanpa kode email (dibuat otomatis bila belum ada); endpoint ini mati di production kecuali `AUTH_DEMO_ENABLED=true`. Akun biasa masuk dengan email + password lalu kode 6 angka dari email; selama SMTP belum diatur, kodenya ada di log API. Data akun dan kendaraan demo tersimpan di database development lokal. Gambar carousel di `mobile_app/assets/images/motorcycles/` (`motorcycle_01-04.png`: PCX160, Vario 125, Scoopy, Genio) adalah foto katalog resmi **milik PT Astra Honda Motor** dari astra-honda.com, PNG transparan 1200x900, dipakai hanya untuk keperluan tugas kuliah (repo privat, bukan aplikasi publik); jangan dipakai komersial atau dipublikasikan tanpa izin pemiliknya. Skrip `mobile_app/tool/generate_placeholder_motorcycles.ps1` akan menimpa gambar ini dengan placeholder bila dijalankan.ps1` atau ganti dengan foto resmi yang sudah berlisensi.
 
 #### Menjalankan aplikasi di Android Emulator
 
@@ -281,8 +285,13 @@ Base URL lokal: `http://localhost:3001/api/v1`.
 
 | Method | Path | Kegunaan |
 |---|---|---|
-| `POST` | `/auth/register` | Registrasi tanpa OTP. |
-| `POST` | `/auth/login` | Login dan menerbitkan session tokens. |
+| `POST` | `/auth/register` | Buat akun lalu kirim kode masuk ke email; balikan `{codeRequired, challengeId, email, expiresIn}`. |
+| `POST` | `/auth/login` | Cek password lalu kirim kode masuk ke email; balikan sama seperti register, tanpa token. |
+| `POST` | `/auth/verify-code` | `{challengeId, code}` → session tokens. |
+| `POST` | `/auth/resend-code` | `{challengeId}` → kode dan `challengeId` baru. |
+| `POST` | `/auth/forgot-password` | `{email}` → kirim kode reset; jawaban selalu netral. |
+| `POST` | `/auth/reset-password` | `{email, code, password}` → ganti password dan keluarkan semua sesi. |
+| `POST` | `/auth/demo` | Masuk ke akun demo tanpa kode (mati di production kecuali `AUTH_DEMO_ENABLED=true`). |
 | `POST` | `/auth/refresh` | Rotasi access/refresh token. |
 | `POST` | `/auth/logout` | Mencabut refresh token. |
 | `GET`, `PATCH` | `/users/me` | Profil pengguna. |
@@ -338,7 +347,7 @@ flutter test
 
 Pengujian penerimaan yang perlu dipastikan sebelum rilis:
 
-- Registrasi, login, refresh rotation, logout, dan ketiadaan OTP.
+- Registrasi dan login hanya memberi token setelah kode email benar; kode salah/kedaluwarsa/dipakai ulang ditolak; lupa kata sandi netral dan mencabut semua sesi; refresh rotation; logout; Akun Demo.
 - User A ditolak saat membaca/mengubah/menghapus motor, notifikasi, atau diagnosis milik user B.
 - Odometer tidak menurun; pencatatan maintenance/inspection terhubung ke komponen yang benar.
 - Jadwal hanya dihitung dari aturan dengan sumber/version dan profil kendaraan yang cocok.
@@ -435,3 +444,5 @@ Sistem perawatan per kategori motor (2026-12-04, rancangan: `docs/rencana-sistem
 - **Flutter**: Beranda dan Detail Motor menampilkan jumlah terlewat/jatuh tempo/sesuai jadwal/perlu data (skor `/100` dan persentase komponen dihapus); halaman baru **Jadwal Servis**, **Komponen** (berkelompok), **Detail Perawatan** (fungsi, interval sumber, status, tanda, riwayat, rekomendasi), dan **Catat Servis** (centang beberapa tugas, odometer otomatis diperbarui). Katalog bertambah BeAT Street, Genio, Fazzio, Grand Filano.
 
 Pada tombol utama (`AuthPrimaryButton`), medali panah diposisikan di tepi kanan tombol: `FilledButton` me-layout isi tombol dengan constraint longgar (`Align` `widthFactor: 1.0`), sehingga `Stack` isi tombol dibuat `StackFit.expand` agar `Positioned(right:)` dihitung dari tepi tombol, bukan dari tepi teks label; label tetap di tengah lewat `Center` dan sumbu vertikal panah dijaga `alignment: Alignment.center`. Posisi ini dikunci oleh assertion regresi pada test "login screen renders the redesigned sign-in UI" di `mobile_app/test/widget_test.dart` (jarak panah dari tepi kanan < 40px dan sejajar tengah tombol), sehingga `flutter test` harus tetap lulus penuh setelah perubahan tombol.
+
+Rombak autentikasi email + kode (2026-12-06, branch `feature/email-verification-auth`): migrasi aditif `20261206100000_email_codes` (kolom `User.emailVerifiedAt`, `User.sessionsRevokedAt`, tabel `EmailCode`; backup sebelum migrasi di `backups/motor-intelligence-20261206-101708-pre-email-codes.dump`). Daftar dan masuk kini butuh kode 6 angka dari email, lupa kata sandi memakai kode reset 30 menit yang mencabut semua sesi, JWT ditolak bila dibuat sebelum reset atau akun nonaktif, endpoint auth yang mengirim/mengecek kode dibatasi 10 permintaan/menit per IP, dan Akun Demo pindah ke `POST /auth/demo`. Dependensi baru: `nodemailer` 10 (SMTP). Login nomor HP + OTP dibatalkan. Akun yang sudah ada tetap bisa masuk dengan password lamanya ditambah kode dari email.

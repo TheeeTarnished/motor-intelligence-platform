@@ -8,18 +8,23 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String   @db.VarChar(100)
-  email        String   @unique @db.VarChar(255)
-  passwordHash String   @db.VarChar(255)
-  phone        String?  @db.VarChar(30)
+  id                String    @id @default(uuid()) @db.Uuid
+  name              String    @db.VarChar(100)
+  email             String    @unique @db.VarChar(255)
+  passwordHash      String    @db.VarChar(255)
+  phone             String?   @db.VarChar(30)
   // Kept for compatibility with existing user data. The MVP has no admin web UI.
-  role         String   @default("owner") @db.VarChar(20)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  role              String    @default("owner") @db.VarChar(20)
+  isActive          Boolean   @default(true)
+  /// Set the first time the user enters a code sent to this email.
+  emailVerifiedAt   DateTime?
+  /// Access tokens issued before this moment are rejected (set by password reset).
+  sessionsRevokedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   refreshTokens      RefreshToken[]
+  emailCodes         EmailCode[]
   motorcycles        Motorcycle[]
   notifications      Notification[]
   diagnosticSessions DiagnosticSession[]
@@ -27,6 +32,22 @@ model User {
   avatar             UserAvatar?
 
   @@index([email])
+}
+
+/// One-time 6-digit code sent by email: sign-in (register/login) or password reset.
+/// Only an HMAC of the code is stored; a row is a challenge that dies after use, expiry or too many attempts.
+model EmailCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  purpose   String    @db.VarChar(20)
+  codeHash  String    @db.VarChar(64)
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
 }
 
 model RefreshToken {
@@ -260,16 +281,16 @@ model InspectionItem {
 }
 
 model MaintenanceSchedule {
-  id           String    @id @default(uuid()) @db.Uuid
-  motorcycleId String    @db.Uuid
-  ruleId       String    @db.Uuid
-  lastRecordId String?   @db.Uuid
-  dueOdometer  Int?
-  dueDate      DateTime?
+  id              String    @id @default(uuid()) @db.Uuid
+  motorcycleId    String    @db.Uuid
+  ruleId          String    @db.Uuid
+  lastRecordId    String?   @db.Uuid
+  dueOdometer     Int?
+  dueDate         DateTime?
   overdueOdometer Int?
   overdueDate     DateTime?
-  status       String    @db.VarChar(30)
-  calculatedAt DateTime  @default(now())
+  status          String    @db.VarChar(30)
+  calculatedAt    DateTime  @default(now())
 
   motorcycle Motorcycle         @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
   rule       MaintenanceRule    @relation(fields: [ruleId], references: [id], onDelete: Restrict)

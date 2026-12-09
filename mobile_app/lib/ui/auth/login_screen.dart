@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../data/api_client.dart';
 import '../../providers/app_providers.dart';
 import '../common.dart';
 import 'auth_theme.dart';
@@ -51,10 +50,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
-      await ref
+      final challenge = await ref
           .read(authProvider.notifier)
           .login(_email.text.trim(), _password.text);
-      if (mounted) context.go('/home');
+      if (mounted) context.go('/verify-code', extra: challenge);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
@@ -62,20 +61,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// Development/demo helper: signs in with the seeded demo account and
-  /// registers it on first use. Still goes through the real backend auth.
+  /// Shared demo account: the API signs it in without an email code
+  /// (only while the backend allows demo sign-in, i.e. outside production).
   Future<void> _loginDemo() async {
     setState(() => _busy = true);
     try {
-      final controller = ref.read(authProvider.notifier);
-      const email = 'demo@motorintelligence.com';
-      const password = 'DemoPass123';
-      try {
-        await controller.login(email, password);
-      } on ApiException catch (error) {
-        if (error.statusCode != 401) rethrow;
-        await controller.register(email, password, 'Demo User');
-      }
+      await ref.read(authProvider.notifier).demo();
       if (mounted) context.go('/home');
     } catch (error) {
       if (mounted) showError(context, error);
@@ -131,7 +122,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             validator: _validatePassword,
             onFieldSubmitted: (_) => _submit(),
           ),
-          const SizedBox(height: 24),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => context.go(
+                      '/forgot-password',
+                      extra: _email.text.trim(),
+                    ),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 40),
+              ),
+              child: const Text('Lupa kata sandi?'),
+            ),
+          ),
+          const SizedBox(height: 8),
           AuthPrimaryButton(
             label: 'Masuk',
             loading: _busy,

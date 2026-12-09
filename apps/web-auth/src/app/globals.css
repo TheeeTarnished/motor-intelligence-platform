@@ -60,6 +60,8 @@ a { color: inherit; }
 .submit-button:hover:not(:disabled) { background: var(--green-dark); }
 .submit-button:active:not(:disabled) { transform: translateY(1px); }
 .submit-button:disabled { cursor: wait; opacity: .7; }
+.link-button { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--green); font-size: 13px; font-weight: 700; cursor: pointer; }
+.link-button:hover:not(:disabled) { text-decoration: underline; }
 .form-message { margin: 0 0 16px; padding: 11px 12px; border-radius: 7px; font-size: 13px; line-height: 1.5; }
 .error-message { border: 1px solid #f1d4d1; background: #fff7f6; color: #a4332b; }
 .success-message { border: 1px solid #cce7d5; background: #f2faf5; color: #22643d; }

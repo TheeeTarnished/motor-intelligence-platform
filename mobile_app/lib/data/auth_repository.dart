@@ -4,6 +4,25 @@ import 'api_client.dart';
 import 'models.dart';
 import 'token_store.dart';
 
+/// A sign-in waiting for the 6-digit code that the API emailed.
+class CodeChallenge {
+  const CodeChallenge({
+    required this.challengeId,
+    required this.email,
+    required this.expiresInSeconds,
+  });
+
+  factory CodeChallenge.fromJson(Map<String, dynamic> json) => CodeChallenge(
+    challengeId: json['challengeId']?.toString() ?? '',
+    email: json['email']?.toString() ?? '',
+    expiresInSeconds: (json['expiresIn'] as num?)?.toInt() ?? 600,
+  );
+
+  final String challengeId;
+  final String email;
+  final int expiresInSeconds;
+}
+
 class AuthRepository {
   AuthRepository(this._api, this._tokens);
 
@@ -35,26 +54,77 @@ class AuthRepository {
     }
   }
 
-  Future<UserProfile> login(String email, String password) async {
-    final response = await _api.post(
-      '/auth/login',
-      data: {'email': email, 'password': password},
-    );
-    await _saveTokens(response);
-    return UserProfile.fromJson(_object(await _api.get('/users/me')));
-  }
+  /// Checks the password; the API then emails a 6-digit code. No tokens yet.
+  Future<CodeChallenge> login(String email, String password) async =>
+      CodeChallenge.fromJson(
+        _map(
+          await _api.post(
+            '/auth/login',
+            data: {'email': email, 'password': password},
+          ),
+        ),
+      );
 
-  Future<UserProfile> register(
+  /// Creates the account; like [login] it only returns a code challenge.
+  Future<CodeChallenge> register(
     String email,
     String password,
     String name,
-  ) async {
+  ) async => CodeChallenge.fromJson(
+    _map(
+      await _api.post(
+        '/auth/register',
+        data: {'email': email, 'password': password, 'name': name},
+      ),
+    ),
+  );
+
+  Future<CodeChallenge> resendCode(String challengeId) async =>
+      CodeChallenge.fromJson(
+        _map(
+          await _api.post(
+            '/auth/resend-code',
+            data: {'challengeId': challengeId},
+          ),
+        ),
+      );
+
+  /// Exchanges the emailed code for a session.
+  Future<UserProfile> verifyCode(String challengeId, String code) async {
     final response = await _api.post(
-      '/auth/register',
-      data: {'email': email, 'password': password, 'name': name},
+      '/auth/verify-code',
+      data: {'challengeId': challengeId, 'code': code},
     );
-    final hasTokens = await _saveTokens(response);
-    if (!hasTokens) return login(email, password);
+    return _signedIn(response);
+  }
+
+  /// Shared demo account; the API allows it without a code outside production.
+  Future<UserProfile> demo() async => _signedIn(await _api.post('/auth/demo'));
+
+  /// Always answers with the same neutral message, registered email or not.
+  Future<String> forgotPassword(String email) async =>
+      _map(
+        await _api.post('/auth/forgot-password', data: {'email': email}),
+      )['message']?.toString() ??
+      'Jika email terdaftar, kode sudah dikirim.';
+
+  Future<String> resetPassword({
+    required String email,
+    required String code,
+    required String password,
+  }) async =>
+      _map(
+        await _api.post(
+          '/auth/reset-password',
+          data: {'email': email, 'code': code, 'password': password},
+        ),
+      )['message']?.toString() ??
+      'Kata sandi sudah diganti.';
+
+  Future<UserProfile> _signedIn(dynamic response) async {
+    if (!await _saveTokens(response)) {
+      throw const ApiException('Respons masuk dari server tidak lengkap.');
+    }
     return UserProfile.fromJson(_object(await _api.get('/users/me')));
   }
 
@@ -115,6 +185,10 @@ class AuthRepository {
     }
     return <String, dynamic>{};
   }
+
+  static Map<String, dynamic> _map(dynamic value) => value is Map
+      ? value.map((key, value) => MapEntry(key.toString(), value))
+      : <String, dynamic>{};
 
   static String? _string(dynamic value) =>
       value == null ? null : value.toString();
