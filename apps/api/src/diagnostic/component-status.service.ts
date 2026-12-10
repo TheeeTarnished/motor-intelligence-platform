@@ -126,6 +126,7 @@ export class ComponentStatusService {
           remainingKm: s.remainingKm, remainingDays: s.remainingDays, intervalPercent: s.conditionPercent,
           interval: s.interval, dueOdometer: s.dueOdometer, dueDate: s.dueDate, lastService: s.lastService ?? null,
           source: s.source ?? null,
+          ridingWear: s.ridingWear ?? null,
         })),
         notes: [...component.symptomChecks, ...component.notes].map((n: any) => ({
           taskLabel: n.taskLabel, signs: n.signs, note: n.source?.note ?? null, missingFacts: n.missingFacts ?? [],

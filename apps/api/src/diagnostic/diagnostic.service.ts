@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AiService, MAX_FOLLOWUPS } from '../ai/ai.service';
 import { AiCompleteAction, AiQuestionRequest } from '../ai/ai-provider.interface';
 import { PROMPT_VERSION } from '../ai/claude-ai.provider';
 import { ScheduleService } from '../schedule/schedule.service';
 import { AnswerDiagnosticDto, StartDiagnosticDto } from './diagnostic.dto';
+import { PATTERN_DAYS } from '../trips/trip-math';
+import { RidingContext, ridingContext } from './riding-context';
 import { identifyDiagnosticComponent, isComponentCompatible, questionsFor } from './basic-questions';
 import { SAVED_STATUS, componentsFromOverview } from './component-status.service';
 import {
@@ -22,6 +25,7 @@ interface ServiceContext {
   hasServiceRecord: boolean;
   lastServiceAt: Date | null;
   servicePercent: number | null;
+  riding: RidingContext | null;
 }
 
 const DISCLAIMER = 'Pemeriksaan awal berdasarkan jawaban pengguna, bukan diagnosis mekanik. Pastikan kondisi komponen ke mekanik.';
@@ -230,16 +234,28 @@ export class DiagnosticService {
       orderBy: { performedAt: 'desc' }, select: { performedAt: true },
     });
     let servicePercent: number | null = null;
+    let wear: { extraKm: number; reasons: string[] } | null = null;
     try {
       const overview: any = await this.schedules.listForMotorcycle(userId, session.motorcycleId);
-      const percents = (overview.schedules ?? [])
-        .filter((schedule: any) => (schedule.componentId ?? schedule.rule?.componentId) === session.componentId && typeof schedule.conditionPercent === 'number')
-        .map((schedule: any) => schedule.conditionPercent as number);
+      const own = (overview.schedules ?? [])
+        .filter((schedule: any) => (schedule.componentId ?? schedule.rule?.componentId) === session.componentId);
+      const percents = own.filter((schedule: any) => typeof schedule.conditionPercent === 'number').map((schedule: any) => schedule.conditionPercent as number);
       servicePercent = percents.length ? Math.min(...percents) : null;
+      // The schedule of this part that riding wore the most.
+      const worn = own.map((schedule: any) => schedule.ridingWear).filter((w: any) => w?.extraKm > 0)
+        .sort((a: any, b: any) => b.extraKm - a.extraKm)[0];
+      wear = worn ? { extraKm: worn.extraKm, reasons: worn.reasons ?? [] } : null;
     } catch (error) {
       this.logger.warn(`Schedule lookup failed for session ${session.id}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
-    return { hasServiceRecord: !!lastRecord, lastServiceAt: lastRecord?.performedAt ?? null, servicePercent };
+    const trips = await this.prisma.db.trip.findMany({
+      where: { motorcycleId: session.motorcycleId, status: 'assigned', startedAt: { gte: new Date(Date.now() - PATTERN_DAYS * 86_400_000) } },
+      select: {
+        distanceMeters: true, durationSeconds: true, restSeconds: true, slowSeconds: true, stopoverSeconds: true, stopCount: true,
+        uphillMeters: true, downhillMeters: true, climbMeters: true,
+      },
+    });
+    return { hasServiceRecord: !!lastRecord, lastServiceAt: lastRecord?.performedAt ?? null, servicePercent, riding: ridingContext(trips, wear) };
   }
 
   private scoredAnswers(session: any) {
@@ -293,6 +309,7 @@ export class DiagnosticService {
       conditionPercent,
       verdict,
       aiExplanation: !!explanation,
+      ridingContext: context.riding,
     }, safety ? 'needs_review' : 'completed', safety?.message);
   }
 
@@ -314,6 +331,7 @@ export class DiagnosticService {
         verdict: output.verdict,
         scoringVersion: SCORING_VERSION,
         aiExplanation: output.aiExplanation,
+        ridingContextJson: output.ridingContext ?? Prisma.DbNull,
       };
       const prior = await tx.diagnosticResult.findUnique({ where: { sessionId } });
       const saved = prior
@@ -345,6 +363,7 @@ export class DiagnosticService {
         lastServiceAt: context.lastServiceAt?.toISOString() ?? null,
         servicePercent: context.servicePercent,
       },
+      riding: context.riding,
       mustComplete: followupCount >= MAX_FOLLOWUPS,
     };
   }

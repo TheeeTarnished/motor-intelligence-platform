@@ -1180,6 +1180,20 @@ class ComponentStatus {
 
   bool get needsAttention => priority != null;
 
+  /// Extra km the schedule counts for this part because of macet / tanjakan / turunan (the most worn
+  /// schedule of the part); null when riding added nothing.
+  ({int extraKm, List<String> reasons})? get ridingWear {
+    ({int extraKm, List<String> reasons})? best;
+    for (final schedule in schedules) {
+      final wear = _map(schedule['ridingWear']);
+      final extra = _int(wear['extraKm']) ?? 0;
+      if (extra > 0 && (best == null || extra > best.extraKm)) {
+        best = (extraKm: extra, reasons: wear['reasons'] is List ? (wear['reasons'] as List).map((e) => '$e').toList() : const <String>[]);
+      }
+    }
+    return best;
+  }
+
   /// The number to show and what it means: condition when inspected, otherwise the interval left.
   ({int value, bool isCondition})? get displayPercent {
     if (conditionPercent != null) return (value: conditionPercent!, isCondition: true);

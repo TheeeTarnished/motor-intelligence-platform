@@ -79,6 +79,21 @@ class _FakeRepo extends MotorRepository {
     return _record(uploaded.firstWhere((s) => 'srv-${s['clientTripId']}' == id), motorcycleId == null ? 'not_mine' : 'assigned');
   }
 
+  RidingPattern pattern = RidingPattern.fromJson(const {});
+  final updates = <String, Map<String, dynamic>>{};
+
+  @override
+  Future<RidingPattern> ridingPattern(String motorcycleId) async => pattern;
+
+  @override
+  Future<Motorcycle> updateMotorcycle(String id, Map<String, dynamic> values) async {
+    updates[id] = values;
+    pattern = RidingPattern.fromJson({...patternJson, 'suggestHeavyTraffic': false, 'usageProfile': values['usageProfile']});
+    return const Motorcycle(id: 'm-1', brand: 'Honda', model: 'BeAT', odometerKm: 1000);
+  }
+
+  Map<String, dynamic> patternJson = const {};
+
   @override
   Future<List<Motorcycle>> motorcycles() async => const [
     Motorcycle(id: 'm-1', brand: 'Honda', model: 'BeAT', odometerKm: 1000),
@@ -194,6 +209,56 @@ void main() {
       expect(summary.restSeconds, 600);
       expect(summary.avgSpeedKmh, closeTo(30, 0.5));
       expect(summary.toJson()['journeyId'], 'trip-test-0010');
+    });
+  });
+
+  group('traffic and slopes', () {
+    test('a red light is a short stop; a warung stop is "singgah", not traffic', () {
+      // 1 km at 30 km/h, a 40 s red light, 1 km, a 4-minute shop stop, 1 km.
+      final points = <GeoFix>[];
+      var second = 0, north = 1000.0;
+      void ride(int meters) {
+        for (var m = 0; m < meters; m += 25) {
+          north += 25;
+          second += 3;
+          points.add(at(north, 0, second));
+        }
+      }
+
+      points.add(at(north, 0, 0));
+      ride(1000);
+      second += 40;
+      ride(1000);
+      second += 240;
+      ride(1000);
+      final road = analyzeRoad(points, from: t0, to: t0.add(Duration(seconds: second)))!;
+      expect(road.stopCount, 1);
+      expect(road.slowSeconds, inInclusiveRange(40, 46));
+      expect(road.stopoverSeconds, inInclusiveRange(240, 246));
+      expect(road.uphillMeters, isNull); // no heights in these readings
+    });
+
+    test('rest-mode time is not counted again as a roadside stop', () {
+      final points = [at(1000, 0, 0), at(1025, 0, 3), at(1050, 0, 603), at(1075, 0, 606)];
+      final road = analyzeRoad(points, from: t0, to: t0.add(const Duration(seconds: 606)), restSeconds: 590)!;
+      expect(road.stopoverSeconds, inInclusiveRange(0, 10));
+    });
+
+    test('the sample route reads its hill and its red light', () {
+      final route = simulatedRoute(home, t0);
+      final rec = TripRecorder(clientTripId: 'trip-test-0011', source: 'auto', startedAt: route.first.time);
+      route.forEach(rec.add);
+      rec.addRest(const Duration(minutes: 6));
+      final summary = rec.finish(route.last.time)!;
+      final road = summary.road!;
+      expect(road.stopCount, greaterThanOrEqualTo(1));
+      expect(road.uphillMeters, closeTo(900, 150));
+      expect(road.downhillMeters, closeTo(900, 150));
+      expect(road.climbMeters, closeTo(54, 10));
+      // Sent to the server as plain numbers, and read back the same.
+      final json = summary.toJson();
+      expect(json['slowSeconds'], isA<int>());
+      expect(TripSummary.fromJson(json).road!.uphillMeters, road.uphillMeters);
     });
   });
 
@@ -430,6 +495,41 @@ void main() {
       await container.read(tripControllerProvider.notifier).startManual();
       await pumpEventQueue(times: 4);
       expect(source.watched.last, (TrackingMode.record, true));
+    });
+
+    testWidgets('riding pattern suggests the heavy-use schedule and one tap applies it', (tester) async {
+      repo.patternJson = {
+        'days': 30,
+        'trips': 12,
+        'analyzedTrips': 12,
+        'ridingSeconds': {'macet': 6000, 'padat': 2000, 'lancar': 2000},
+        'macetShare': 0.6,
+        'stopCount': 40,
+        'suggestHeavyTraffic': true,
+        'usageProfile': 'normal',
+        'uphillMeters': 1200,
+        'downhillMeters': 900,
+        'climbMeters': 80,
+        'slopeDistanceMeters': 60000,
+      };
+      repo.pattern = RidingPattern.fromJson(repo.patternJson);
+      var changed = 0;
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: RidingPatternCard(motorcycleId: 'm-1', onProfileChanged: () => changed++))),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('60%'), findsOneWidget);
+      expect(find.textContaining('60% waktu berkendaramu macet'), findsOneWidget);
+      expect(find.textContaining('Tanjakan 1,2 km'), findsOneWidget);
+      await tester.tap(find.text('Pakai jadwal pemakaian berat'));
+      await tester.pumpAndSettle();
+      expect(repo.updates['m-1'], {'usageProfile': 'heavy_traffic'});
+      expect(changed, 1);
+      expect(find.text('Pakai jadwal pemakaian berat'), findsNothing);
+      expect(find.textContaining('Profil "Sering macet" aktif'), findsOneWidget);
     });
 
     testWidgets('"Tadi pakai motor apa?" preselects the motorcycle used last and offers "Bukan motor saya"', (tester) async {

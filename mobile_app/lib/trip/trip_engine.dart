@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 /// One GPS reading.
 class GeoFix {
-  const GeoFix({required this.lat, required this.lng, required this.time, this.accuracy = 10, this.speedMps});
+  const GeoFix({required this.lat, required this.lng, required this.time, this.accuracy = 10, this.speedMps, this.altitude});
 
   final double lat;
   final double lng;
@@ -16,13 +16,23 @@ class GeoFix {
   /// Speed reported by the receiver, if any.
   final double? speedMps;
 
-  Map<String, dynamic> toJson() => {'lat': lat, 'lng': lng, 't': time.millisecondsSinceEpoch, 'a': accuracy};
+  /// Height in metres from GPS (only differences are used), when the receiver gives a usable one.
+  final double? altitude;
+
+  Map<String, dynamic> toJson() => {
+    'lat': lat,
+    'lng': lng,
+    't': time.millisecondsSinceEpoch,
+    'a': accuracy,
+    if (altitude != null) 'h': altitude,
+  };
 
   factory GeoFix.fromJson(Map<String, dynamic> json) => GeoFix(
     lat: (json['lat'] as num).toDouble(),
     lng: (json['lng'] as num).toDouble(),
     time: DateTime.fromMillisecondsSinceEpoch((json['t'] as num).toInt()),
     accuracy: (json['a'] as num?)?.toDouble() ?? 10,
+    altitude: (json['h'] as num?)?.toDouble(),
   );
 }
 
@@ -120,9 +130,13 @@ class TripSummary {
     this.flagReason,
     this.restSeconds = 0,
     this.journeyId,
+    this.road,
   });
 
   final String clientTripId;
+
+  /// Traffic and slopes read from the route; null when the route was too thin to tell.
+  final RoadSummary? road;
 
   /// Segments of one ride from home and back share this id (split by stops over 30 minutes).
   final String? journeyId;
@@ -154,6 +168,7 @@ class TripSummary {
     if (flagReason != null) 'flagReason': flagReason,
     'restSeconds': restSeconds,
     if (journeyId != null) 'journeyId': journeyId,
+    ...?road?.toJson(),
   };
 
   factory TripSummary.fromJson(Map<String, dynamic> json) => TripSummary(
@@ -166,7 +181,148 @@ class TripSummary {
     flagReason: json['flagReason'] as String?,
     restSeconds: (json['restSeconds'] as num?)?.toInt() ?? 0,
     journeyId: json['journeyId'] as String?,
+    road: RoadSummary.fromJson(json),
   );
+}
+
+/// Traffic and slopes of one trip, read from its route on the phone. Only these numbers go
+/// to the server. Rules (agreed 2026-12-10):
+/// - "tersendat": riding under [slowKmh], including short stops such as traffic lights;
+/// - a short stop is still for 10 s up to [stopoverAfter]; standing still longer at one spot is
+///   "singgah" (a shop, a roadside stall): not traffic, left out of the riding time;
+/// - longer than 5 minutes is rest mode, already counted in restSeconds;
+/// - slopes from smoothed GPS height: a stretch of 50 m rising or falling [slopeGrade] or more.
+class RoadSummary {
+  const RoadSummary({
+    required this.slowSeconds,
+    required this.stopCount,
+    required this.stopoverSeconds,
+    this.climbMeters,
+    this.descentMeters,
+    this.uphillMeters,
+    this.downhillMeters,
+  });
+
+  static const slowKmh = 15.0;
+  static const stopoverAfter = Duration(minutes: 2);
+  static const slopeGrade = 0.05;
+
+  final int slowSeconds;
+  final int stopCount;
+  final int stopoverSeconds;
+
+  /// Null when the phone gave no usable heights.
+  final int? climbMeters;
+  final int? descentMeters;
+  final int? uphillMeters;
+  final int? downhillMeters;
+
+  Map<String, dynamic> toJson() => {
+    'slowSeconds': slowSeconds,
+    'stopCount': stopCount,
+    'stopoverSeconds': stopoverSeconds,
+    if (climbMeters != null) 'climbMeters': climbMeters,
+    if (descentMeters != null) 'descentMeters': descentMeters,
+    if (uphillMeters != null) 'uphillMeters': uphillMeters,
+    if (downhillMeters != null) 'downhillMeters': downhillMeters,
+  };
+
+  static RoadSummary? fromJson(Map<String, dynamic> json) {
+    int? n(String key) => (json[key] as num?)?.round();
+    final slow = n('slowSeconds');
+    if (slow == null) return null;
+    return RoadSummary(
+      slowSeconds: slow,
+      stopCount: n('stopCount') ?? 0,
+      stopoverSeconds: n('stopoverSeconds') ?? 0,
+      climbMeters: n('climbMeters'),
+      descentMeters: n('descentMeters'),
+      uphillMeters: n('uphillMeters'),
+      downhillMeters: n('downhillMeters'),
+    );
+  }
+}
+
+/// Reads traffic and slopes from the kept route points of a trip between [from] and [to].
+/// Points only exist where the bike moved, so a stop shows up as a long gap between two points.
+RoadSummary? analyzeRoad(List<GeoFix> points, {required DateTime from, required DateTime to, int restSeconds = 0}) {
+  if (points.length < 2) return null;
+  var slow = 0.0, stopover = 0.0;
+  var stops = 0;
+  for (var i = 1; i < points.length; i++) {
+    final a = points[i - 1], b = points[i];
+    // A segment continued after a long stop starts from where it stopped: count only its own time.
+    final start = a.time.isBefore(from) ? from : a.time;
+    final end = b.time.isAfter(to) ? to : b.time;
+    final seconds = end.difference(start).inMilliseconds / 1000;
+    if (seconds <= 0) continue;
+    final kmh = distanceMeters(a.lat, a.lng, b.lat, b.lng) / seconds * 3.6;
+    if (kmh >= RoadSummary.slowKmh) continue;
+    if (kmh < 5 && seconds >= RoadSummary.stopoverAfter.inSeconds) {
+      stopover += seconds;
+    } else {
+      slow += seconds;
+      if (kmh < 5 && seconds >= 10) stops += 1;
+    }
+  }
+  // Rest-mode stops are among the long gaps; they are counted in restSeconds, not here.
+  final stopoverSeconds = math.max(0, stopover.round() - restSeconds);
+  final slopes = _slopes(points);
+  return RoadSummary(
+    slowSeconds: slow.round(),
+    stopCount: stops,
+    stopoverSeconds: stopoverSeconds,
+    climbMeters: slopes?.climb,
+    descentMeters: slopes?.descent,
+    uphillMeters: slopes?.uphill,
+    downhillMeters: slopes?.downhill,
+  );
+}
+
+/// GPS height jumps several metres between readings, so it is averaged over 100 m of road each
+/// side, then read in 50 m steps. Needs heights on most points and at least 500 m of route.
+({int climb, int descent, int uphill, int downhill})? _slopes(List<GeoFix> points) {
+  final along = <double>[0];
+  for (var i = 1; i < points.length; i++) {
+    final a = points[i - 1], b = points[i];
+    along.add(along.last + distanceMeters(a.lat, a.lng, b.lat, b.lng));
+  }
+  final withHeight = [for (var i = 0; i < points.length; i++) if (points[i].altitude != null) i];
+  if (along.last < 500 || withHeight.length < points.length * 0.7) return null;
+  const window = 100.0, step = 50.0;
+  final smooth = <(double, double)>[];
+  for (final i in withHeight) {
+    var sum = 0.0, count = 0;
+    for (final j in withHeight) {
+      if ((along[j] - along[i]).abs() <= window) {
+        sum += points[j].altitude!;
+        count += 1;
+      }
+    }
+    smooth.add((along[i], sum / count));
+  }
+  double heightAt(double x) {
+    if (x <= smooth.first.$1) return smooth.first.$2;
+    for (var k = 1; k < smooth.length; k++) {
+      final (x1, h1) = smooth[k];
+      if (x <= x1) {
+        final (x0, h0) = smooth[k - 1];
+        return x1 == x0 ? h1 : h0 + (h1 - h0) * (x - x0) / (x1 - x0);
+      }
+    }
+    return smooth.last.$2;
+  }
+
+  var climb = 0.0, descent = 0.0, uphill = 0.0, downhill = 0.0;
+  final first = smooth.first.$1, last = smooth.last.$1;
+  for (var x = first; x + step <= last; x += step) {
+    final rise = heightAt(x + step) - heightAt(x);
+    if (rise > 0) climb += rise;
+    if (rise < 0) descent -= rise;
+    if (rise >= step * RoadSummary.slopeGrade) uphill += step;
+    if (rise <= -step * RoadSummary.slopeGrade) downhill += step;
+  }
+  return (climb: climb.round(), descent: descent.round(), uphill: uphill.round(), downhill: downhill.round());
 }
 
 /// Accumulates one trip from GPS readings and filters out what a motorbike cannot do.
@@ -285,6 +441,7 @@ class TripRecorder {
       // Never all of the trip: the server needs some riding time.
       restSeconds: math.min(_rest.inSeconds, math.max(0, endedAt.difference(startedAt).inSeconds - 1)),
       journeyId: journeyId,
+      road: analyzeRoad(points, from: startedAt, to: endedAt, restSeconds: _rest.inSeconds),
     );
   }
 
@@ -391,12 +548,16 @@ List<GeoFix> simulatedRoute(HomeZone home, DateTime start, {Duration step = cons
   var time = start;
   const metersPerDegLat = 111320.0;
   final metersPerDegLng = 111320.0 * math.cos(home.lat * math.pi / 180);
+  final outNorth = home.radiusMeters + 900;
+  // A hill on the north leg: from the edge of the home circle the road rises 6% (54 m).
+  double height(double north) => 20 + math.max(0, math.min(north, outNorth) - home.radiusMeters) * 0.06;
   void at(double northMeters, double eastMeters, {double accuracy = 8}) {
     fixes.add(GeoFix(
       lat: home.lat + northMeters / metersPerDegLat,
       lng: home.lng + eastMeters / metersPerDegLng,
       time: time,
       accuracy: accuracy,
+      altitude: height(northMeters) + (fixes.length.isEven ? 1.5 : -1.5), // GPS height wobbles
     ));
     time = time.add(step);
   }
@@ -405,14 +566,19 @@ List<GeoFix> simulatedRoute(HomeZone home, DateTime start, {Duration step = cons
   for (var i = 0; i < 3; i++) {
     at(0, 0);
   }
-  // Out: 30 km/h ≈ 25 m every 3 s, north then east.
-  final outNorth = home.radiusMeters + 900;
+  // Out: 30 km/h ≈ 25 m every 3 s, north (uphill) then east.
   for (var n = 0.0; n <= outNorth; n += 25) {
     at(n, 0);
   }
   at(outNorth + 5000, 0, accuracy: 12); // GPS jump: 5 km in 3 s, dropped.
   for (var e = 0.0; e <= 600; e += 25) {
     at(outNorth, e);
+    // A 45-second red light halfway.
+    if (e == 300) {
+      for (var i = 0; i < 15; i++) {
+        at(outNorth + (i.isEven ? 1 : -1), 300);
+      }
+    }
   }
   // A 6-minute stop (rest mode), e.g. buying coffee.
   for (var i = 0; i < 120; i++) {

@@ -5,6 +5,7 @@ import {
   checkRequirements, FACT_LABELS,
 } from './category-schedule';
 import { resolveModelSpecs } from '../motorcycles/model-specs';
+import { ridingWear, WEAR_REASON_LABELS, WearTrip } from './riding-wear';
 
 export interface MotorcycleProfile {
   brand: string;
@@ -320,6 +321,14 @@ export class ScheduleService {
       select: { id: true, type: true, performedAt: true, odometerValue: true, createdAt: true, items: { select: { componentId: true, task: true } } },
       orderBy: [{ performedAt: 'desc' }, { createdAt: 'desc' }],
     });
+    // GPS trips counted on this motorcycle, for wear from traffic and slopes (riding-wear.ts).
+    const trips: WearTrip[] = await db.trip.findMany({
+      where: { motorcycleId: motorcycle.id, status: 'assigned' },
+      select: {
+        startedAt: true, distanceMeters: true, durationSeconds: true, restSeconds: true,
+        slowSeconds: true, stopoverSeconds: true, uphillMeters: true, downhillMeters: true,
+      },
+    });
     const lastFor = (componentId: string, task: Task) => records.find((record: any) =>
       record.items.some((item: any) => item.componentId === componentId && taskCovers(itemTask(item, record.type), task))) ?? null;
 
@@ -339,7 +348,8 @@ export class ScheduleService {
     const schedules: any[] = [];
     for (const rule of rules.filter((r: any) => r.scheduleKind === 'recurring' && known(r))) {
       const last = lastFor(rule.componentId, rule.task as Task);
-      const evaluation = evaluateRecurring(rule, last, currentOdometer, heavyUse, now);
+      const wear = ridingWear(rule.component?.code, rule, trips, last?.performedAt ?? null, heavyUse);
+      const evaluation = evaluateRecurring(rule, last, currentOdometer, heavyUse, now, wear.extraKm);
       const data = {
         lastRecordId: last?.id ?? null,
         dueOdometer: evaluation.dueOdometer,
@@ -359,6 +369,7 @@ export class ScheduleService {
         ...evaluation,
         dueStatus: evaluation.status,
         heavyUseApplied: heavyUse,
+        ridingWear: { extraKm: wear.extraKm, maxFactor: wear.maxFactor, reasons: wear.reasons.map((r) => WEAR_REASON_LABELS[r]) },
         lastService: last ? { recordId: last.id, performedAt: last.performedAt, odometerValue: last.odometerValue } : null,
       });
       await this.notify(ownerId, motorcycle, {

@@ -325,6 +325,10 @@ class MotorRepository {
     _object(await _api.post('/trips/${_segment(id)}/assign', data: {'motorcycleId': motorcycleId})),
   );
 
+  /// Traffic and slopes of one motorcycle over the last 30 days.
+  Future<RidingPattern> ridingPattern(String motorcycleId) async =>
+      RidingPattern.fromJson(_object(await _api.get('/trips/pattern', queryParameters: {'motorcycleId': motorcycleId})));
+
   /// Returns whether the trip's km came back off the odometer.
   Future<({bool reverted, int kmRemoved})> deleteTrip(String id) async {
     final result = _object(await _api.delete('/trips/${_segment(id)}'));

@@ -1,4 +1,4 @@
-import { addTripDistance, averageSpeedKmh, canRevertTrip, flagReasonFor, odometerCorrectionFloor } from './trip-math';
+import { addTripDistance, averageSpeedKmh, canRevertTrip, flagReasonFor, odometerCorrectionFloor, ridingPattern, ridingSeconds, trafficLevel } from './trip-math';
 
 describe('trip odometer math', () => {
   it('adds whole km and carries the remaining metres', () => {
@@ -41,5 +41,46 @@ describe('trip odometer math', () => {
     expect(odometerCorrectionFloor(1050, 50, 900)).toBe(1000);
     expect(odometerCorrectionFloor(1050, 50, 1020)).toBe(1020);
     expect(odometerCorrectionFloor(1050, 0, 0)).toBe(1050);
+  });
+});
+
+describe('traffic and slopes', () => {
+  // 30 minutes riding, 10 km (20 km/h average) unless changed.
+  const trip = (slowSeconds: number | null, extra: Record<string, number> = {}) => ({
+    distanceMeters: 10_000, durationSeconds: 1800, restSeconds: 0, stopoverSeconds: 0, slowSeconds, ...extra,
+  });
+
+  it('labels a trip by the share of riding time under 15 km/h', () => {
+    expect(trafficLevel(trip(5 * 60))).toBe('lancar');
+    expect(trafficLevel(trip(9 * 60))).toBe('padat');
+    expect(trafficLevel(trip(12 * 60))).toBe('macet');
+    expect(trafficLevel(trip(null))).toBeNull();
+  });
+
+  it('a slow riding average is macet whatever the share', () => {
+    expect(trafficLevel(trip(0, { distanceMeters: 6000 }))).toBe('macet'); // 12 km/h
+  });
+
+  it('roadside stops and rest are not riding time, so stopping at a shop is not traffic', () => {
+    // 10 of the 30 minutes at a warung: 20 minutes riding, 5 slow = 25% -> padat, not macet.
+    const t = trip(5 * 60, { stopoverSeconds: 600 });
+    expect(ridingSeconds(t)).toBe(1200);
+    expect(trafficLevel(t)).toBe('padat');
+    expect(averageSpeedKmh(10_000, 1800, 600)).toBe(30);
+  });
+
+  it('suggests "Sering macet" only from 10 trips with half the riding time macet, and only on the normal profile', () => {
+    const jams = Array.from({ length: 6 }, () => trip(15 * 60));
+    const clear = Array.from({ length: 4 }, () => trip(60, { uphillMeters: 400, downhillMeters: 300, climbMeters: 25 }));
+    const pattern = ridingPattern([...jams, ...clear], 'normal');
+    expect(pattern.analyzedTrips).toBe(10);
+    expect(pattern.macetShare).toBe(0.6);
+    expect(pattern.suggestHeavyTraffic).toBe(true);
+    expect(pattern.uphillMeters).toBe(1600);
+    expect(pattern.slopeDistanceMeters).toBe(40_000);
+    expect(ridingPattern([...jams, ...clear], 'heavy_traffic').suggestHeavyTraffic).toBe(false);
+    expect(ridingPattern([...jams, ...clear], 'flood').suggestHeavyTraffic).toBe(false);
+    expect(ridingPattern(jams.slice(0, 5), 'normal').suggestHeavyTraffic).toBe(false); // too few trips
+    expect(ridingPattern([trip(null)], 'normal')).toMatchObject({ trips: 1, analyzedTrips: 0, uphillMeters: null });
   });
 });

@@ -51,7 +51,7 @@ describe('AI provider contract', () => {
     component: { code: 'engine-oil', name: 'Oli mesin', category: 'engine' },
     motorcycle: { brand: 'Honda', model: 'Vario', productionYear: 2024 },
     questions: [], followupCount: 0, askedQuestions: ['Apakah mesin kasar?'],
-    service: { hasServiceRecord: false }, mustComplete: false,
+    service: { hasServiceRecord: false }, riding: null, mustComplete: false,
   };
   const serviceWith = (output: unknown) => new AiService({ info: { provider: 't', model: 't' }, nextAction: async () => output });
 

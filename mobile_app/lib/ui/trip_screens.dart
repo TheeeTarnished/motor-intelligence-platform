@@ -38,6 +38,161 @@ Widget _panel({required Widget child, Color? border}) => Material(
   child: Padding(padding: const EdgeInsets.all(16), child: child),
 );
 
+/// "Lalu lintas" and "Medan" of one trip.
+class _RoadLines extends StatelessWidget {
+  const _RoadLines({required this.trip});
+  final TripRecord trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final road = trip.road;
+    if (road == null) {
+      return const Text('Lalu lintas dan medan: belum ada data (perjalanan ini direkam sebelum fitur ini ada).',
+          style: TextStyle(color: AppPalette.muted));
+    }
+    final riding = trip.ridingSeconds ?? trip.durationSeconds - trip.restSeconds - road.stopoverSeconds;
+    final share = riding <= 0 ? 0 : (road.slowSeconds / riding * 100).clamp(0, 100).round();
+    final traffic = [
+      trafficLabels[trip.traffic] ?? 'Lalu lintas',
+      '$share% tersendat',
+      '${road.stopCount}x berhenti sebentar',
+      if (road.stopoverSeconds >= 60) 'singgah ${formatTripDuration(Duration(seconds: road.stopoverSeconds))}',
+    ].join(' · ');
+    final terrain = road.uphillMeters == null
+        ? 'Medan: HP tidak memberi data ketinggian'
+        : [
+            'Tanjakan ${formatTripKm(road.uphillMeters!)}',
+            'turunan ${formatTripKm(road.downhillMeters ?? 0)}',
+            'naik ${road.climbMeters ?? 0} m',
+          ].join(' · ');
+    Widget line(IconData icon, String text, Color color) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text)),
+      ]),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      line(Icons.traffic, traffic, switch (trip.traffic) {
+        'macet' => AppPalette.danger,
+        'padat' => AppPalette.warning,
+        _ => AppPalette.primary,
+      }),
+      line(Icons.terrain, terrain, AppPalette.muted),
+    ]);
+  }
+}
+
+/// "Pola berkendara 30 hari" on the motorcycle page: macet / padat / lancar, slopes, and a
+/// one-tap suggestion to use the "Sering macet" schedule (the rider decides, choice A 2026-12-10).
+class RidingPatternCard extends ConsumerStatefulWidget {
+  const RidingPatternCard({super.key, required this.motorcycleId, required this.onProfileChanged});
+  final String motorcycleId;
+  final VoidCallback onProfileChanged;
+
+  @override
+  ConsumerState<RidingPatternCard> createState() => _RidingPatternCardState();
+}
+
+class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
+  late Future<RidingPattern> _future = ref.read(motorRepositoryProvider).ridingPattern(widget.motorcycleId);
+  bool _saving = false;
+
+  Future<void> _useHeavyTraffic() async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(motorRepositoryProvider).updateMotorcycle(widget.motorcycleId, {'usageProfile': 'heavy_traffic'});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil diubah ke "Sering macet". Jadwal servis memakai batas bawah interval.')));
+      setState(() {
+        _saving = false;
+        _future = ref.read(motorRepositoryProvider).ridingPattern(widget.motorcycleId);
+      });
+      widget.onProfileChanged();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<RidingPattern>(
+    future: _future,
+    builder: (context, snapshot) {
+      final p = snapshot.data;
+      if (p == null) {
+        return _panel(
+          child: Text(snapshot.hasError ? 'Pola berkendara belum bisa dimuat.' : 'Memuat pola berkendara...',
+              style: const TextStyle(color: AppPalette.muted)),
+        );
+      }
+      if (p.analyzedTrips == 0) {
+        return _panel(
+          child: const Text('Belum ada perjalanan GPS dengan data lalu lintas untuk motor ini dalam 30 hari terakhir.',
+              style: TextStyle(color: AppPalette.muted)),
+        );
+      }
+      final total = p.totalSeconds;
+      Widget bar(String key, Color color) {
+        final seconds = p.ridingSeconds[key] ?? 0;
+        final share = total == 0 ? 0.0 : seconds / total;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(children: [
+            SizedBox(width: 56, child: Text(trafficLabels[key]!, style: const TextStyle(fontWeight: FontWeight.w600))),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(value: share, minHeight: 10, color: color, backgroundColor: AppPalette.border),
+              ),
+            ),
+            SizedBox(width: 48, child: Text('${(share * 100).round()}%', textAlign: TextAlign.right)),
+          ]),
+        );
+      }
+
+      return _panel(
+        border: p.suggestHeavyTraffic ? AppPalette.warning : null,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Dari ${p.analyzedTrips} perjalanan, ${formatTripDuration(Duration(seconds: total))} berkendara',
+              style: const TextStyle(color: AppPalette.muted, fontSize: 12)),
+          const SizedBox(height: 10),
+          bar('lancar', AppPalette.primary),
+          bar('padat', AppPalette.warning),
+          bar('macet', AppPalette.danger),
+          const SizedBox(height: 4),
+          Row(children: [
+            const Icon(Icons.terrain, size: 18, color: AppPalette.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(p.uphillMeters == null
+                  ? 'Tanjakan/turunan: HP belum memberi data ketinggian'
+                  : 'Tanjakan ${formatTripKm(p.uphillMeters!)} · turunan ${formatTripKm(p.downhillMeters ?? 0)} dari ${formatTripKm(p.slopeDistanceMeters)}'),
+            ),
+          ]),
+          if (p.suggestHeavyTraffic) ...[
+            const SizedBox(height: 12),
+            Text('${(p.macetShare * 100).round()}% waktu berkendaramu macet. Manual pabrikan menyebut macet tiap hari sebagai '
+                'pemakaian berat, jadi servis sebaiknya di batas bawah interval.'),
+            const SizedBox(height: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppPalette.warning),
+              onPressed: _saving ? null : _useHeavyTraffic,
+              child: Text(_saving ? 'Menyimpan...' : 'Pakai jadwal pemakaian berat'),
+            ),
+          ] else if (p.usageProfile == 'heavy_traffic') ...[
+            const SizedBox(height: 8),
+            const Text('Profil "Sering macet" aktif: jadwal servis memakai batas bawah interval.',
+                style: TextStyle(color: AppPalette.muted, fontSize: 12)),
+          ],
+        ]),
+      );
+    },
+  );
+}
+
 Widget _stat(String label, String value) => Expanded(
   child: Column(
     children: [
@@ -647,7 +802,8 @@ class _TripHistoryScreenState extends ConsumerState<TripHistoryScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppPalette.border)),
                         child: ListTile(
                           leading: Icon(t.flagged ? Icons.warning_amber_rounded : Icons.route, color: t.flagged ? AppPalette.warning : AppPalette.primary),
-                          title: Text('${formatTripKm(t.distanceMeters)} · ${formatTripDuration(Duration(seconds: t.durationSeconds))}',
+                          title: Text('${formatTripKm(t.distanceMeters)} · ${formatTripDuration(Duration(seconds: t.durationSeconds))}'
+                              '${trafficLabels[t.traffic] == null ? '' : ' · ${trafficLabels[t.traffic]}'}',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: Text(
                             '${_when.format(t.startedAt)}\n'
@@ -786,6 +942,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 Text('Istirahat ${formatTripDuration(Duration(seconds: t.restSeconds))} (tidak dihitung ke rata-rata)',
                     style: const TextStyle(color: AppPalette.muted)),
               ],
+              const SizedBox(height: 12),
+              _RoadLines(trip: t),
               const SizedBox(height: 6),
               Text(
                 switch (t.status) {

@@ -404,6 +404,8 @@ model DiagnosticResult {
   verdict              String?  @db.VarChar(30)
   scoringVersion       String?  @db.VarChar(30)
   aiExplanation        Boolean  @default(false)
+  /// Riding pattern (30 days, numbers only) that was shown and given to the AI for this result; null when too few trips.
+  ridingContextJson    Json?
   createdAt            DateTime @default(now())
 
   session DiagnosticSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -481,6 +483,18 @@ model Trip {
   restSeconds     Int       @default(0)
   /// Segments of one ride from home and back (split by stops over 30 minutes) share this id.
   journeyId       String?   @db.VarChar(64)
+  /// Traffic read from the route on the phone (null for trips recorded before it existed):
+  /// time under 15 km/h incl. short stops, number of short stops, and roadside stops ("singgah",
+  /// over 2 minutes; left out of riding time like rest).
+  slowSeconds     Int?
+  stopCount       Int?
+  stopoverSeconds Int?
+  /// Slopes from smoothed GPS height (null when the phone gave none): total up/down in metres,
+  /// and metres of road at 5% grade or more uphill / downhill.
+  climbMeters     Int?
+  descentMeters   Int?
+  uphillMeters    Int?
+  downhillMeters  Int?
   avgSpeedKmh     Float
   maxSpeedKmh     Float
   flagged         Boolean   @default(false)

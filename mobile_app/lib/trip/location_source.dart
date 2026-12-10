@@ -43,6 +43,8 @@ GeoFix _fix(Position p) => GeoFix(
   time: p.timestamp.toLocal(),
   accuracy: p.accuracy,
   speedMps: p.speed >= 0 ? p.speed : null,
+  // Android reports 0 when it has no height; vertical error over 25 m is not worth keeping.
+  altitude: p.altitude != 0 && (p.altitudeAccuracy <= 0 || p.altitudeAccuracy <= 25) ? p.altitude : null,
 );
 
 /// Real GPS. On Android the readings run in a foreground service with a notification,
