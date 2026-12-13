@@ -565,7 +565,9 @@ class _ConditionCard extends StatelessWidget {
             child: Text(ridingWearNote(item.ridingWear!), style: TextStyle(fontSize: 12, color: context.palette.muted)),
           ),
         if (item.estimateDays != null)
-          _row('Estimasi', '± ${item.estimateDays} hari lagi', note: 'Dari ${item.estimateBasis ?? 'riwayat odometer'}'),
+          _row('Estimasi', '± ${item.estimateDays} hari lagi', note: 'Dari ${item.estimateBasis ?? 'riwayat odometer'}')
+        else if (item.estimateMissing != null)
+          _row('Estimasi', 'Belum cukup data', note: item.estimateMissing),
       ]),
     );
   }
