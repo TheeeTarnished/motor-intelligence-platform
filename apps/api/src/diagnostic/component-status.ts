@@ -30,8 +30,8 @@ export const NEAR_SHARE = 0.2;
 /** N4: an inspection of a component without a sourced rule needs a re-check after 30 days or 1,000 km. */
 export const RECHECK_DAYS = 30;
 export const RECHECK_KM = 1000;
-/** An average km/day needs odometer readings spanning at least this many days. */
-export const MIN_ESTIMATE_SPAN_DAYS = 14;
+/** An average km/day needs at least 2 odometer readings spanning at least this many days (approved 2026-12-13). */
+export const MIN_ESTIMATE_SPAN_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AVG_MONTH_DAYS = 30.44;
@@ -172,6 +172,10 @@ export function evaluateComponent(input: ComponentInput) {
       estimateBasis = estimateDays === fromKm ? `rata-rata ${input.kmPerDay} km/hari dari riwayat odometer` : 'batas bulan interval servis';
     }
   }
+  // Shown as "Belum cukup data" when the km-based estimate needs more odometer history.
+  const estimateMissing = estimateDays == null && lead && lead.status !== 'unknown' && remainingKm != null && remainingKm > 0 && !input.kmPerDay
+    ? `Butuh minimal 2 catatan odometer berjarak ${MIN_ESTIMATE_SPAN_DAYS} hari`
+    : null;
 
   return {
     status,
@@ -185,6 +189,7 @@ export function evaluateComponent(input: ComponentInput) {
     remainingDays: lead?.remainingDays ?? null,
     estimateDays,
     estimateBasis,
+    estimateMissing,
     nextTask: lead ? { task: lead.task, label: lead.taskLabel, status: lead.status } : null,
     inspection: inspection ? {
       sessionId: inspection.sessionId,

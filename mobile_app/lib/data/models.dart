@@ -1143,6 +1143,7 @@ class ComponentStatus {
     this.remainingDays,
     this.estimateDays,
     this.estimateBasis,
+    this.estimateMissing,
     this.nextTask,
     this.nextTaskLabel,
     this.recommendation,
@@ -1170,6 +1171,8 @@ class ComponentStatus {
   final int? remainingDays;
   final int? estimateDays;
   final String? estimateBasis;
+  /// Set by the API when the km/day estimate needs more odometer history.
+  final String? estimateMissing;
   final String? nextTask;
   final String? nextTaskLabel;
   final String? recommendation;
@@ -1221,6 +1224,7 @@ class ComponentStatus {
       remainingDays: _int(json['remainingDays']),
       estimateDays: _int(json['estimateDays']),
       estimateBasis: _string(json['estimateBasis']),
+      estimateMissing: _string(json['estimateMissing']),
       nextTask: _string(next['task']),
       nextTaskLabel: _string(next['label']),
       recommendation: _string(json['recommendation']),

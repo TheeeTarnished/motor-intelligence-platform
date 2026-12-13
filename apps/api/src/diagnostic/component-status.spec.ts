@@ -82,17 +82,21 @@ describe('component status', () => {
     expect(result.recommendation).toContain('Catat kapan terakhir');
   });
 
-  it('estimates days only from an average km per day over at least 14 days', () => {
+  it('estimates days only from an average km per day over at least 7 days', () => {
     const logs = (span: number) => [
       { odometerValue: 10000, recordedAt: new Date(now.getTime() - span * day) },
       { odometerValue: 10000 + 20 * span, recordedAt: now },
     ];
-    expect(averageKmPerDay(logs(10))).toBeNull();
-    expect(averageKmPerDay(logs(20))).toBe(20);
+    expect(averageKmPerDay(logs(6))).toBeNull();
+    expect(averageKmPerDay(logs(7))).toBe(20);
+    expect(averageKmPerDay(logs(20).slice(0, 1))).toBeNull();
     const result = evaluateComponent(input({ schedules: [oilAt(11000)], currentOdometer: 11000, kmPerDay: 20 }));
     expect(result.remainingKm).toBe(1000);
     expect(result.estimateDays).toBe(50);
-    expect(evaluateComponent(input({ schedules: [oilAt(11000)], currentOdometer: 11000 })).estimateDays).toBeNull();
+    expect(result.estimateMissing).toBeNull();
+    const noHistory = evaluateComponent(input({ schedules: [oilAt(11000)], currentOdometer: 11000 }));
+    expect(noHistory.estimateDays).toBeNull();
+    expect(noHistory.estimateMissing).toContain('7 hari');
   });
 
   it('orders Beranda by priority, then by the lower number', () => {

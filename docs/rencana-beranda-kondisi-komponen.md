@@ -1,6 +1,6 @@
 # Rencana: Beranda dan kondisi komponen (2026-12-05)
 
-Status: **disetujui 2026-12-05 ("lakukan sekarang") dan sudah dikerjakan.** Keputusan N1–N8 dipakai sesuai usulan. N5: bobot CVT dan Kopling ada di `docs/diagnostic-scoring.md`. N9: `component_health.dart` sudah tidak dipakai, tetapi filenya belum dihapus karena aturan proyek melarang menghapus file tanpa izin terpisah.
+Status: **disetujui 2026-12-05 ("lakukan sekarang") dan sudah dikerjakan.** Keputusan N1–N8 dipakai sesuai usulan. N5: bobot CVT dan Kopling ada di `docs/diagnostic-scoring.md`. N9: `component_health.dart` dihapus 2026-12-13 setelah disetujui.
 
 Hasil implementasi:
 - API `GET /motorcycles/:id/components/status`, `GET /motorcycles/:id/components/:componentId/history`, `POST /diagnostics/sessions/:id/save` (`apps/api/src/diagnostic/component-status*.ts`).
@@ -124,7 +124,7 @@ Identitas tetap sama: biru dominan, latar off-white, kartu sudut membulat, ikon 
 2. Kartu kondisi:
    - Kondisi saat ini dengan bar. Bila belum ada inspeksi, tampil "Belum diperiksa".
    - Sisa interval, misalnya "± 1.600 km", hanya bila ada aturan dan catatan servis.
-   - Estimasi waktu, hanya bila ada rata-rata km/hari dari riwayat odometer minimal 14 hari. Bila tidak ada, baris ini disembunyikan.
+   - Estimasi waktu, hanya bila ada rata-rata km/hari dari riwayat odometer minimal 2 catatan berjarak 7 hari (diubah dari 14 hari, disetujui 2026-12-13). Bila tidak ada, tampil "Belum cukup data".
 3. Kartu **AI Inspeksi**: status (Belum / Selesai, tanggal, km), temuan "Dari jawaban Anda", dan tombol **Mulai Inspeksi AI** atau **Periksa ulang**.
 4. Rekomendasi.
 5. Tombol utama **Catat Penggantian** atau **Catat Servis**, sesuai tugas terdekat.
