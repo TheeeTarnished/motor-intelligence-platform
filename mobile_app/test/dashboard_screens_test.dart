@@ -7,6 +7,7 @@ import 'package:motor_intelligence_mobile/data/models.dart';
 import 'package:motor_intelligence_mobile/data/motor_repository.dart';
 import 'package:motor_intelligence_mobile/data/token_store.dart';
 import 'package:motor_intelligence_mobile/providers/app_providers.dart';
+import 'package:motor_intelligence_mobile/ui/app_theme.dart';
 import 'package:motor_intelligence_mobile/ui/component_screens.dart';
 import 'package:motor_intelligence_mobile/ui/maintenance_screens.dart';
 import 'package:motor_intelligence_mobile/ui/motor_dashboard.dart';
@@ -145,7 +146,7 @@ class _FakeRepo extends MotorRepository {
   ];
 }
 
-Future<void> _pump(WidgetTester tester, Widget screen, {ScheduleOverview? overview}) async {
+Future<void> _pump(WidgetTester tester, Widget screen, {ScheduleOverview? overview, ThemeData? theme}) async {
   await initializeDateFormatting('id_ID');
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
@@ -155,7 +156,7 @@ Future<void> _pump(WidgetTester tester, Widget screen, {ScheduleOverview? overvi
       tokenStoreProvider.overrideWithValue(_NoTokens()),
       motorRepositoryProvider.overrideWithValue(_FakeRepo(overview ?? _schedules)),
     ],
-    child: MaterialApp(home: screen),
+    child: MaterialApp(theme: theme, home: screen),
   ));
   await tester.pumpAndSettle();
 }
@@ -277,5 +278,27 @@ void main() {
     await _pump(tester, const ShareHistoryScreen(id: 'm1'));
     expect(find.text('Unduh PDF riwayat servis'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('dark mode', () {
+    final screens = <String, Widget>{
+      'Beranda': const HomeScreen(),
+      'Detail motor': const MotorcycleDetailScreen(id: 'm1'),
+      'Jadwal servis': const ServiceScheduleScreen(id: 'm1'),
+      'Semua komponen': const ComponentsScreen(id: 'm1'),
+      'Detail komponen': const ComponentDetailScreen(motorcycleId: 'm1', componentId: 'c-brake'),
+    };
+    for (final entry in screens.entries) {
+      testWidgets('${entry.key} uses the dark colours', (tester) async {
+        await _pump(tester, entry.value, theme: darkAppTheme);
+        expect(tester.takeException(), isNull);
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        final background = scaffold.backgroundColor ?? darkAppTheme.scaffoldBackgroundColor;
+        expect(background.computeLuminance(), lessThan(0.05));
+        // No white panel left on a dark screen.
+        final whites = tester.widgetList<Material>(find.byType(Material)).where((m) => m.color == Colors.white);
+        expect(whites, isEmpty);
+      });
+    }
   });
 }

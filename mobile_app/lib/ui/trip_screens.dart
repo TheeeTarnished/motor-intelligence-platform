@@ -14,7 +14,7 @@ import '../trip/trip_controller.dart';
 import '../trip/trip_engine.dart';
 import '../trip/trip_models.dart';
 import 'common.dart';
-import 'motor_dashboard.dart' show AppPalette;
+import 'app_theme.dart';
 
 final _when = DateFormat('EEE, d MMM yyyy · HH.mm', 'id_ID');
 
@@ -28,15 +28,15 @@ Widget _osmTiles() => TileLayer(
 
 Widget _osmCredit() => SimpleAttributionLayer.singleLink(text: '© kontributor OpenStreetMap');
 
-Widget _panel({required Widget child, Color? border}) => Material(
-  color: Colors.white,
+Widget _panel({required Widget child, Color? border}) => Builder(builder: (context) => Material(
+  color: context.palette.surface,
   clipBehavior: Clip.antiAlias,
   shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(18),
-    side: BorderSide(color: border ?? AppPalette.border),
+    side: BorderSide(color: border ?? context.palette.border),
   ),
   child: Padding(padding: const EdgeInsets.all(16), child: child),
-);
+));
 
 /// "Lalu lintas" and "Medan" of one trip.
 class _RoadLines extends StatelessWidget {
@@ -47,8 +47,8 @@ class _RoadLines extends StatelessWidget {
   Widget build(BuildContext context) {
     final road = trip.road;
     if (road == null) {
-      return const Text('Lalu lintas dan medan: belum ada data (perjalanan ini direkam sebelum fitur ini ada).',
-          style: TextStyle(color: AppPalette.muted));
+      return Text('Lalu lintas dan medan: belum ada data (perjalanan ini direkam sebelum fitur ini ada).',
+          style: TextStyle(color: context.palette.muted));
     }
     final riding = trip.ridingSeconds ?? trip.durationSeconds - trip.restSeconds - road.stopoverSeconds;
     final share = riding <= 0 ? 0 : (road.slowSeconds / riding * 100).clamp(0, 100).round();
@@ -75,11 +75,11 @@ class _RoadLines extends StatelessWidget {
     );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       line(Icons.traffic, traffic, switch (trip.traffic) {
-        'macet' => AppPalette.danger,
-        'padat' => AppPalette.warning,
-        _ => AppPalette.primary,
+        'macet' => context.palette.danger,
+        'padat' => context.palette.warning,
+        _ => context.palette.primary,
       }),
-      line(Icons.terrain, terrain, AppPalette.muted),
+      line(Icons.terrain, terrain, context.palette.muted),
     ]);
   }
 }
@@ -125,13 +125,13 @@ class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
       if (p == null) {
         return _panel(
           child: Text(snapshot.hasError ? 'Pola berkendara belum bisa dimuat.' : 'Memuat pola berkendara...',
-              style: const TextStyle(color: AppPalette.muted)),
+              style: TextStyle(color: context.palette.muted)),
         );
       }
       if (p.analyzedTrips == 0) {
         return _panel(
-          child: const Text('Belum ada perjalanan GPS dengan data lalu lintas untuk motor ini dalam 30 hari terakhir.',
-              style: TextStyle(color: AppPalette.muted)),
+          child: Text('Belum ada perjalanan GPS dengan data lalu lintas untuk motor ini dalam 30 hari terakhir.',
+              style: TextStyle(color: context.palette.muted)),
         );
       }
       final total = p.totalSeconds;
@@ -145,7 +145,7 @@ class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
             Expanded(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(value: share, minHeight: 10, color: color, backgroundColor: AppPalette.border),
+                child: LinearProgressIndicator(value: share, minHeight: 10, color: color, backgroundColor: context.palette.border),
               ),
             ),
             SizedBox(width: 48, child: Text('${(share * 100).round()}%', textAlign: TextAlign.right)),
@@ -154,17 +154,17 @@ class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
       }
 
       return _panel(
-        border: p.suggestHeavyTraffic ? AppPalette.warning : null,
+        border: p.suggestHeavyTraffic ? context.palette.warning : null,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Dari ${p.analyzedTrips} perjalanan, ${formatTripDuration(Duration(seconds: total))} berkendara',
-              style: const TextStyle(color: AppPalette.muted, fontSize: 12)),
+              style: TextStyle(color: context.palette.muted, fontSize: 12)),
           const SizedBox(height: 10),
-          bar('lancar', AppPalette.primary),
-          bar('padat', AppPalette.warning),
-          bar('macet', AppPalette.danger),
+          bar('lancar', context.palette.primary),
+          bar('padat', context.palette.warning),
+          bar('macet', context.palette.danger),
           const SizedBox(height: 4),
           Row(children: [
-            const Icon(Icons.terrain, size: 18, color: AppPalette.muted),
+            Icon(Icons.terrain, size: 18, color: context.palette.muted),
             const SizedBox(width: 6),
             Expanded(
               child: Text(p.uphillMeters == null
@@ -178,14 +178,14 @@ class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
                 'pemakaian berat, jadi servis sebaiknya di batas bawah interval.'),
             const SizedBox(height: 8),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppPalette.warning),
+              style: FilledButton.styleFrom(backgroundColor: context.palette.warning),
               onPressed: _saving ? null : _useHeavyTraffic,
               child: Text(_saving ? 'Menyimpan...' : 'Pakai jadwal pemakaian berat'),
             ),
           ] else if (p.usageProfile == 'heavy_traffic') ...[
             const SizedBox(height: 8),
-            const Text('Profil "Sering macet" aktif: jadwal servis memakai batas bawah interval.',
-                style: TextStyle(color: AppPalette.muted, fontSize: 12)),
+            Text('Profil "Sering macet" aktif: jadwal servis memakai batas bawah interval.',
+                style: TextStyle(color: context.palette.muted, fontSize: 12)),
           ],
         ]),
       );
@@ -194,12 +194,12 @@ class _RidingPatternCardState extends ConsumerState<RidingPatternCard> {
 }
 
 Widget _stat(String label, String value) => Expanded(
-  child: Column(
+  child: Builder(builder: (context) => Column(
     children: [
-      Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
-      Text(label, style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
+      Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.palette.heading)),
+      Text(label, style: TextStyle(fontSize: 12, color: context.palette.muted)),
     ],
-  ),
+  )),
 );
 
 // ---------------------------------------------------------------------------
@@ -246,7 +246,7 @@ class _TripCardState extends ConsumerState<TripCard> {
       children.addAll([
         Row(children: [
           Icon(trip.resting ? Icons.pause_circle_filled : Icons.fiber_manual_record,
-              color: trip.resting ? AppPalette.warning : AppPalette.danger, size: trip.resting ? 18 : 14),
+              color: trip.resting ? context.palette.warning : context.palette.danger, size: trip.resting ? 18 : 14),
           const SizedBox(width: 6),
           Expanded(
             child: Text(trip.resting ? 'Istirahat, rekaman dijeda' : 'Sedang merekam perjalanan',
@@ -261,7 +261,7 @@ class _TripCardState extends ConsumerState<TripCard> {
               : trip.recordingSource == 'auto'
                   ? 'Mulai otomatis saat keluar dari lingkaran rumah.'
                   : 'Dimulai manual.',
-          style: const TextStyle(color: AppPalette.muted, fontSize: 12),
+          style: TextStyle(color: context.palette.muted, fontSize: 12),
         ),
         const SizedBox(height: 14),
         Row(children: [
@@ -271,7 +271,7 @@ class _TripCardState extends ConsumerState<TripCard> {
         ]),
         const SizedBox(height: 14),
         FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: AppPalette.danger, minimumSize: const Size.fromHeight(46)),
+          style: FilledButton.styleFrom(backgroundColor: context.palette.danger, minimumSize: const Size.fromHeight(46)),
           onPressed: () => controller.finish(),
           icon: const Icon(Icons.stop_circle_outlined),
           label: const Text('Selesai'),
@@ -285,18 +285,18 @@ class _TripCardState extends ConsumerState<TripCard> {
               : 'Rekam otomatis mati. Pakai tombol Mulai perjalanan.';
       children.addAll([
         Row(children: [
-          const Icon(Icons.route, color: AppPalette.primary),
+          Icon(Icons.route, color: context.palette.primary),
           const SizedBox(width: 8),
           const Expanded(child: Text('Perjalanan', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
           if (trip.simulation) const _SimulationBadge(),
         ]),
         const SizedBox(height: 4),
-        Text(subtitle, style: const TextStyle(color: AppPalette.muted)),
+        Text(subtitle, style: TextStyle(color: context.palette.muted)),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
             child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: AppPalette.primary),
+              style: FilledButton.styleFrom(backgroundColor: context.palette.primary),
               onPressed: () => controller.startManual(),
               icon: const Icon(Icons.play_arrow),
               label: const Text('Mulai perjalanan'),
@@ -316,11 +316,11 @@ class _TripCardState extends ConsumerState<TripCard> {
       children.addAll([
         const SizedBox(height: 12),
         Material(
-          color: AppPalette.warning.withValues(alpha: 0.12),
+          color: context.palette.warning.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
           child: ListTile(
             dense: true,
-            leading: const Icon(Icons.help_outline, color: AppPalette.warning),
+            leading: Icon(Icons.help_outline, color: context.palette.warning),
             title: Text('$rides perjalanan belum dipilih motornya'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showTripAnswerSheet(context, trip.unanswered.first),
@@ -332,7 +332,7 @@ class _TripCardState extends ConsumerState<TripCard> {
       children.addAll([
         const SizedBox(height: 10),
         Row(children: [
-          const Icon(Icons.info_outline, size: 18, color: AppPalette.warning),
+          Icon(Icons.info_outline, size: 18, color: context.palette.warning),
           const SizedBox(width: 6),
           Expanded(child: Text(notice, style: const TextStyle(fontSize: 12))),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Tutup', onPressed: controller.clearNotice, icon: const Icon(Icons.close, size: 18)),
@@ -344,7 +344,7 @@ class _TripCardState extends ConsumerState<TripCard> {
       child: TextButton(onPressed: () => context.push('/trips'), child: const Text('Riwayat perjalanan')),
     ));
     return _panel(
-      border: trip.recording ? AppPalette.danger : null,
+      border: trip.recording ? context.palette.danger : null,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
@@ -356,8 +356,8 @@ class _SimulationBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(color: AppPalette.warning.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-    child: const Text('Simulasi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppPalette.warning)),
+    decoration: BoxDecoration(color: context.palette.warning.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
+    child: Text('Simulasi', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: context.palette.warning)),
   );
 }
 
@@ -369,7 +369,7 @@ class _SimulationBadge extends StatelessWidget {
 Future<bool> showTripAnswerSheet(BuildContext context, PendingTrip trip) async => await showModalBottomSheet<bool>(
   context: context,
   isScrollControlled: true,
-  backgroundColor: Colors.white,
+  backgroundColor: context.palette.surface,
   shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
   builder: (_) => TripAnswerSheet(trip: trip),
 ) == true;
@@ -432,16 +432,16 @@ class _TripAnswerSheetState extends ConsumerState<TripAnswerSheet> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
-                  color: selected ? AppPalette.primary.withValues(alpha: 0.08) : Colors.white,
+                  color: selected ? context.palette.primary.withValues(alpha: 0.08) : context.palette.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: selected ? AppPalette.primary : AppPalette.border),
+                    side: BorderSide(color: selected ? context.palette.primary : context.palette.border),
                   ),
                   child: ListTile(
-                    leading: Icon(icon, color: selected ? AppPalette.primary : AppPalette.muted),
+                    leading: Icon(icon, color: selected ? context.palette.primary : context.palette.muted),
                     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: subtitle == null ? null : Text(subtitle),
-                    trailing: Icon(selected ? Icons.check_circle : Icons.circle_outlined, color: selected ? AppPalette.primary : AppPalette.border),
+                    trailing: Icon(selected ? Icons.check_circle : Icons.circle_outlined, color: selected ? context.palette.primary : context.palette.border),
                     onTap: () => setState(() => _choice = value),
                   ),
                 ),
@@ -452,17 +452,17 @@ class _TripAnswerSheetState extends ConsumerState<TripAnswerSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Tadi pakai motor apa?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
+                Text('Tadi pakai motor apa?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.palette.heading)),
                 const SizedBox(height: 4),
                 Text(
                   '${formatTripKm(meters)} · ${formatTripDuration(endedAt.difference(startedAt))} · ${_when.format(startedAt)}'
                   '${segments.length > 1 ? '\n${segments.length} bagian (dipisah berhenti lama), jawaban berlaku untuk semuanya' : ''}',
-                  style: const TextStyle(color: AppPalette.muted),
+                  style: TextStyle(color: context.palette.muted),
                 ),
                 if (flagReason case final reason?) ...[
                   const SizedBox(height: 10),
                   Row(children: [
-                    const Icon(Icons.warning_amber_rounded, color: AppPalette.warning, size: 20),
+                    Icon(Icons.warning_amber_rounded, color: context.palette.warning, size: 20),
                     const SizedBox(width: 6),
                     Expanded(child: Text('$reason. Mungkin bukan naik motor (mobil, kereta?).', style: const TextStyle(fontSize: 13))),
                   ]),
@@ -481,7 +481,7 @@ class _TripAnswerSheetState extends ConsumerState<TripAnswerSheet> {
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
+                  style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(48)),
                   onPressed: _saving || _choice == null ? null : _save,
                   child: Text(_saving ? 'Menyimpan...' : 'Simpan'),
                 ),
@@ -587,8 +587,8 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
     final point = _point;
     final access = trip.access;
     return Scaffold(
-      backgroundColor: AppPalette.background,
-      appBar: AppBar(title: const Text('Titik rumah'), backgroundColor: AppPalette.background),
+      backgroundColor: context.palette.background,
+      appBar: AppBar(title: const Text('Titik rumah'), backgroundColor: context.palette.background),
       body: SafeArea(
         child: Column(
           children: [
@@ -609,8 +609,8 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                           point: point,
                           radius: _radius,
                           useRadiusInMeter: true,
-                          color: AppPalette.primary.withValues(alpha: 0.15),
-                          borderColor: AppPalette.primary,
+                          color: context.palette.primary.withValues(alpha: 0.15),
+                          borderColor: context.palette.primary,
                           borderStrokeWidth: 2,
                         ),
                       ]),
@@ -620,7 +620,7 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                           width: 44,
                           height: 44,
                           alignment: Alignment.topCenter,
-                          child: const Icon(Icons.home_rounded, color: AppPalette.primaryDark, size: 40),
+                          child: Icon(Icons.home_rounded, color: context.palette.heading, size: 40),
                         ),
                       ]),
                     ],
@@ -633,20 +633,20 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                   child: FloatingActionButton.small(
                     heroTag: 'trip-home-locate',
                     tooltip: 'Pakai lokasi saya sekarang',
-                    backgroundColor: Colors.white,
+                    backgroundColor: context.palette.surface,
                     onPressed: _locating ? null : _useCurrent,
                     child: _locating
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.my_location, color: AppPalette.primary),
+                        : Icon(Icons.my_location, color: context.palette.primary),
                   ),
                 ),
                 if (point == null)
-                  const Positioned(
+                  Positioned(
                     left: 12,
                     right: 64,
                     top: 12,
                     child: Material(
-                      color: Colors.white,
+                      color: context.palette.surface,
                       borderRadius: BorderRadius.all(Radius.circular(12)),
                       child: Padding(padding: EdgeInsets.all(10), child: Text('Ketuk peta untuk memasang titik rumah.')),
                     ),
@@ -654,7 +654,7 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
               ]),
             ),
             Container(
-              color: Colors.white,
+              color: context.palette.surface,
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -662,7 +662,7 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                   Row(children: [
                     const Text('Radius', style: TextStyle(fontWeight: FontWeight.w700)),
                     const Spacer(),
-                    Text('${_radius.round()} m', style: const TextStyle(fontWeight: FontWeight.w700, color: AppPalette.primary)),
+                    Text('${_radius.round()} m', style: TextStyle(fontWeight: FontWeight.w700, color: context.palette.primary)),
                   ]),
                   Slider(
                     min: HomeZone.minRadius,
@@ -672,9 +672,9 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                     label: '${_radius.round()} m',
                     onChanged: (value) => setState(() => _radius = value),
                   ),
-                  const Text(
+                  Text(
                     'Jarak di dalam lingkaran tidak ikut terhitung, jadi radius kecil (100–300 m) lebih akurat.',
-                    style: TextStyle(fontSize: 12, color: AppPalette.muted),
+                    style: TextStyle(fontSize: 12, color: context.palette.muted),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -684,12 +684,12 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                     onChanged: (value) => setState(() => _auto = value),
                   ),
                   if (access == LocationAccess.whileInUse)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(bottom: 6),
                       child: Text(
                         'Izin lokasi hanya "saat aplikasi dipakai". Rekaman tetap jalan selama notifikasi perjalanan tampil. '
                         'Supaya lebih andal, izinkan lokasi "Selalu" di pengaturan aplikasi.',
-                        style: TextStyle(fontSize: 12, color: AppPalette.warning),
+                        style: TextStyle(fontSize: 12, color: context.palette.warning),
                       ),
                     ),
                   SwitchListTile(
@@ -699,11 +699,11 @@ class _TripHomeScreenState extends ConsumerState<TripHomeScreen> {
                     value: trip.simulation,
                     onChanged: trip.recording ? null : (value) => ref.read(tripControllerProvider.notifier).setSimulation(value),
                   ),
-                  const Text('Titik rumah dan rute hanya disimpan di HP ini. Server hanya menerima ringkasan perjalanan.',
-                      style: TextStyle(fontSize: 12, color: AppPalette.muted)),
+                  Text('Titik rumah dan rute hanya disimpan di HP ini. Server hanya menerima ringkasan perjalanan.',
+                      style: TextStyle(fontSize: 12, color: context.palette.muted)),
                   const SizedBox(height: 10),
                   FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
+                    style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(48)),
                     onPressed: point == null || _saving ? null : _save,
                     child: Text(_saving ? 'Menyimpan...' : 'Simpan titik rumah'),
                   ),
@@ -764,8 +764,8 @@ class _TripHistoryScreenState extends ConsumerState<TripHistoryScreen> {
       },
     );
     return Scaffold(
-      backgroundColor: AppPalette.background,
-      appBar: AppBar(title: const Text('Riwayat perjalanan'), backgroundColor: AppPalette.background),
+      backgroundColor: context.palette.background,
+      appBar: AppBar(title: const Text('Riwayat perjalanan'), backgroundColor: context.palette.background),
       body: RefreshIndicator(
         onRefresh: _reload,
         child: ListView(
@@ -788,9 +788,9 @@ class _TripHistoryScreenState extends ConsumerState<TripHistoryScreen> {
                 if (snapshot.hasError) return errorView(snapshot.error!, _reload);
                 final trips = snapshot.data!;
                 if (trips.isEmpty) {
-                  return const Padding(
+                  return Padding(
                     padding: EdgeInsets.only(top: 80),
-                    child: Text('Belum ada perjalanan.', textAlign: TextAlign.center, style: TextStyle(color: AppPalette.muted)),
+                    child: Text('Belum ada perjalanan.', textAlign: TextAlign.center, style: TextStyle(color: context.palette.muted)),
                   );
                 }
                 return Column(children: [
@@ -798,10 +798,10 @@ class _TripHistoryScreenState extends ConsumerState<TripHistoryScreen> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
-                        color: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppPalette.border)),
+                        color: context.palette.surface,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: context.palette.border)),
                         child: ListTile(
-                          leading: Icon(t.flagged ? Icons.warning_amber_rounded : Icons.route, color: t.flagged ? AppPalette.warning : AppPalette.primary),
+                          leading: Icon(t.flagged ? Icons.warning_amber_rounded : Icons.route, color: t.flagged ? context.palette.warning : context.palette.primary),
                           title: Text('${formatTripKm(t.distanceMeters)} · ${formatTripDuration(Duration(seconds: t.durationSeconds))}'
                               '${trafficLabels[t.traffic] == null ? '' : ' · ${trafficLabels[t.traffic]}'}',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -881,10 +881,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     final motor = motorcycles.where((m) => m.id == t.motorcycleId).firstOrNull;
     final pending = t.status == 'unassigned' ? PendingTrip.fromRecord(t) : null;
     return Scaffold(
-      backgroundColor: AppPalette.background,
+      backgroundColor: context.palette.background,
       appBar: AppBar(
         title: const Text('Detail perjalanan'),
-        backgroundColor: AppPalette.background,
+        backgroundColor: context.palette.background,
         actions: [IconButton(tooltip: 'Hapus perjalanan', onPressed: _delete, icon: const Icon(Icons.delete_outline))],
       ),
       body: ListView(
@@ -900,8 +900,8 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   final points = [for (final p in snapshot.data ?? const <GeoFix>[]) LatLng(p.lat, p.lng)];
                   if (snapshot.connectionState != ConnectionState.done) return loadingView();
                   if (points.length < 2) {
-                    return const ColoredBox(
-                      color: Colors.white,
+                    return ColoredBox(
+                      color: context.palette.surface,
                       child: Center(child: Padding(
                         padding: EdgeInsets.all(20),
                         child: Text('Rute tidak tersimpan di HP ini. Server hanya menyimpan ringkasan.', textAlign: TextAlign.center),
@@ -912,10 +912,10 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     options: MapOptions(initialCameraFit: CameraFit.bounds(bounds: LatLngBounds.fromPoints(points), padding: const EdgeInsets.all(28))),
                     children: [
                       _osmTiles(),
-                      PolylineLayer(polylines: [Polyline(points: points, strokeWidth: 4, color: AppPalette.primary)]),
+                      PolylineLayer(polylines: [Polyline(points: points, strokeWidth: 4, color: context.palette.primary)]),
                       MarkerLayer(markers: [
-                        Marker(point: points.first, child: const Icon(Icons.trip_origin, color: AppPalette.good)),
-                        Marker(point: points.last, child: const Icon(Icons.flag, color: AppPalette.danger)),
+                        Marker(point: points.first, child: Icon(Icons.trip_origin, color: context.palette.good)),
+                        Marker(point: points.last, child: Icon(Icons.flag, color: context.palette.danger)),
                       ]),
                       _osmCredit(),
                     ],
@@ -936,11 +936,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               ]),
               const SizedBox(height: 12),
               Text('Kecepatan tertinggi ${t.maxSpeedKmh.round()} km/j · ${t.source == 'auto' ? 'rekam otomatis' : 'rekam manual'}',
-                  style: const TextStyle(color: AppPalette.muted)),
+                  style: TextStyle(color: context.palette.muted)),
               if (t.restSeconds >= 60) ...[
                 const SizedBox(height: 6),
                 Text('Istirahat ${formatTripDuration(Duration(seconds: t.restSeconds))} (tidak dihitung ke rata-rata)',
-                    style: const TextStyle(color: AppPalette.muted)),
+                    style: TextStyle(color: context.palette.muted)),
               ],
               const SizedBox(height: 12),
               _RoadLines(trip: t),
@@ -956,7 +956,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               if (t.flagReason case final reason?) ...[
                 const SizedBox(height: 8),
                 Row(children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppPalette.warning, size: 20),
+                  Icon(Icons.warning_amber_rounded, color: context.palette.warning, size: 20),
                   const SizedBox(width: 6),
                   Expanded(child: Text('$reason. Cek lagi apakah ini perjalanan motor.')),
                 ]),
@@ -964,7 +964,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               if (pending != null) ...[
                 const SizedBox(height: 12),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: AppPalette.primary),
+                  style: FilledButton.styleFrom(backgroundColor: context.palette.primary),
                   onPressed: () async {
                     if (await showTripAnswerSheet(context, pending) && context.mounted) context.pop();
                   },

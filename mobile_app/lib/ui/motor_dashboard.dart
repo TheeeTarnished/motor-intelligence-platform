@@ -15,18 +15,8 @@ import 'maintenance_screens.dart';
 import 'trip_screens.dart' show RidingPatternCard, TripCard;
 import '../trip/trip_controller.dart' show tripControllerProvider;
 import 'user_avatar.dart';
+import 'app_theme.dart';
 
-/// Visual language of the redesign: white surfaces, navy/blue accent, green/orange/red status.
-class AppPalette {
-  static const primary = Color(0xFF0B3FB8);
-  static const primaryDark = Color(0xFF082F8C);
-  static const background = Color(0xFFF4F6FB);
-  static const good = Color(0xFF16A34A);
-  static const warning = Color(0xFFF59E0B);
-  static const danger = Color(0xFFDC2626);
-  static const muted = Color(0xFF6B7280);
-  static const border = Color(0xFFE5E9F2);
-}
 
 final _km = NumberFormat.decimalPattern('id_ID');
 final _rupiah = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
@@ -41,16 +31,16 @@ class AppBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NavigationBar(
     selectedIndex: index,
-    backgroundColor: Colors.white,
-    indicatorColor: AppPalette.primary.withValues(alpha: 0.12),
+    backgroundColor: context.palette.surface,
+    indicatorColor: context.palette.primary.withValues(alpha: 0.12),
     onDestinationSelected: (value) {
       if (value == index) return;
       context.go(const ['/home', '/motorcycles', '/profile'][value]);
     },
-    destinations: const [
-      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: AppPalette.primary), label: 'Beranda'),
-      NavigationDestination(icon: Icon(Icons.two_wheeler_outlined), selectedIcon: Icon(Icons.two_wheeler, color: AppPalette.primary), label: 'Motor'),
-      NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person, color: AppPalette.primary), label: 'Profil'),
+    destinations: [
+      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home, color: context.palette.primary), label: 'Beranda'),
+      NavigationDestination(icon: Icon(Icons.two_wheeler_outlined), selectedIcon: Icon(Icons.two_wheeler, color: context.palette.primary), label: 'Motor'),
+      NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person, color: context.palette.primary), label: 'Profil'),
     ],
   );
 }
@@ -64,25 +54,25 @@ class _Panel extends StatelessWidget {
   @override
   // A Material (not a decorated Container) so ListTile ink and backgrounds paint correctly.
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: context.palette.surface,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: borderColor ?? AppPalette.border),
+      side: BorderSide(color: borderColor ?? context.palette.border),
     ),
     child: Padding(padding: padding, child: child),
   );
 }
 
-Widget _sectionLabel(String text, {Widget? trailing}) => Padding(
+Widget _sectionLabel(String text, {Widget? trailing}) => Builder(builder: (context) => Padding(
   padding: const EdgeInsets.fromLTRB(2, 20, 2, 10),
   child: Row(
     children: [
-      Expanded(child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppPalette.primaryDark))),
+      Expanded(child: Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.palette.heading))),
       ?trailing,
     ],
   ),
-);
+));
 
 /// Data for one motorcycle shown on the home and "Motor Saya" screens.
 class _MotorBundle {
@@ -122,12 +112,12 @@ class _StatusSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget cell(String status) {
-      final style = statusStyle(status);
+      final style = statusStyle(context, status);
       return Expanded(
         child: Column(
           children: [
             Text('${overview.count(status)}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: style.color)),
-            Text(status == 'unknown' ? 'Perlu data' : style.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: AppPalette.muted)),
+            Text(status == 'unknown' ? 'Perlu data' : style.label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: context.palette.muted)),
           ],
         ),
       );
@@ -196,7 +186,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final firstName = (user?.name?.trim().isNotEmpty == true ? user!.name! : 'Pengendara').split(' ').first;
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: AppPalette.background,
+      backgroundColor: context.palette.background,
       drawer: _HomeDrawer(name: user?.name, email: user?.email, onOpen: _open),
       bottomNavigationBar: const AppBottomNav(index: 0),
       body: SafeArea(
@@ -232,9 +222,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text('Halo, $firstName', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
+                  Text('Halo, $firstName', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: context.palette.heading)),
                   const SizedBox(height: 2),
-                  const Text('Selamat datang kembali!', style: TextStyle(color: AppPalette.muted)),
+                  Text('Selamat datang kembali!', style: TextStyle(color: context.palette.muted)),
                   const SizedBox(height: 18),
                   if (bundle != null) ...[
                     const TripCard(),
@@ -293,7 +283,7 @@ class _HomeDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget item(IconData icon, String label, String path, {bool replace = false}) => ListTile(
-      leading: Icon(icon, color: AppPalette.primary),
+      leading: Icon(icon, color: context.palette.primary),
       title: Text(label),
       onTap: () {
         Navigator.pop(context);
@@ -305,7 +295,7 @@ class _HomeDrawer extends StatelessWidget {
       },
     );
     return Drawer(
-      backgroundColor: Colors.white,
+      backgroundColor: context.palette.surface,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,7 +303,7 @@ class _HomeDrawer extends StatelessWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-              color: AppPalette.primary,
+              color: context.palette.primary,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -386,21 +376,21 @@ class _MotorSummaryCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(motor.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
+                      Text(motor.title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.palette.heading)),
                       Text('${motor.productionYear ?? '-'} · ${_categoryLabels[motor.category] ?? '-'} · ${_km.format(motor.odometerKm ?? 0)} km',
-                          style: const TextStyle(color: AppPalette.muted)),
+                          style: TextStyle(color: context.palette.muted)),
                     ],
                   ),
                 ),
                 Image.asset(motorImageFor(motor), height: 120, width: 160, fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Icon(Icons.two_wheeler, size: 56, color: AppPalette.primary)),
+                    errorBuilder: (_, _, _) => Icon(Icons.two_wheeler, size: 56, color: context.palette.primary)),
               ],
             ),
             const Divider(height: 24),
             if (bundle.schedules.reliable)
               _StatusSummary(overview: bundle.schedules)
             else
-              Text(bundle.schedules.message ?? 'Jadwal servis belum dapat dihitung.', style: const TextStyle(color: AppPalette.muted)),
+              Text(bundle.schedules.message ?? 'Jadwal servis belum dapat dihitung.', style: TextStyle(color: context.palette.muted)),
             if (onUpdateKm != null)
               Align(
                 alignment: Alignment.centerRight,
@@ -438,7 +428,7 @@ class _RecommendationCard extends StatelessWidget {
       target = motorPath;
     }
     return Material(
-      color: AppPalette.primary,
+      color: context.palette.primary,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -489,8 +479,8 @@ class _MotorcyclesScreenState extends ConsumerState<MotorcyclesScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Motor Saya', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Motor Saya', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     bottomNavigationBar: const AppBottomNav(index: 1),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () async {
@@ -547,8 +537,8 @@ class _MotorHeroCard extends StatelessWidget {
     child: InkWell(
       onTap: onTap,
       child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(colors: [AppPalette.primary, AppPalette.primaryDark], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [context.palette.primary, context.palette.primaryDark], begin: Alignment.topLeft, end: Alignment.bottomRight),
         ),
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -651,11 +641,11 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
+    backgroundColor: context.palette.background,
     appBar: AppBar(
       title: const Text('Motor Saya', style: TextStyle(fontWeight: FontWeight.w700)),
       centerTitle: true,
-      backgroundColor: AppPalette.background,
+      backgroundColor: context.palette.background,
       actions: [
         PopupMenuButton<String>(
           onSelected: (value) {
@@ -691,7 +681,7 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
                 if (cooling != null) Chip(label: Text(cooling), visualDensity: VisualDensity.compact),
                 if (_yearMismatch(motor) case final note?)
                   ActionChip(
-                    avatar: const Icon(Icons.warning_amber_rounded, size: 18, color: AppPalette.warning),
+                    avatar: Icon(Icons.warning_amber_rounded, size: 18, color: context.palette.warning),
                     label: Text(note),
                     onPressed: () => _open('$_path/edit'),
                   ),
@@ -727,7 +717,7 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
               ],
               const SizedBox(height: 14),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(50)),
+                style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(50)),
                 onPressed: () => _open('$_path/service/new'),
                 icon: const Icon(Icons.add_task),
                 label: const Text('Catat servis'),
@@ -774,11 +764,11 @@ class _MenuTile extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 10),
     child: _Panel(
       padding: EdgeInsets.zero,
-      borderColor: highlight ? AppPalette.warning : null,
+      borderColor: highlight ? context.palette.warning : null,
       child: ListTile(
-        leading: Icon(icon, color: AppPalette.primary),
+        leading: Icon(icon, color: context.palette.primary),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle, style: TextStyle(color: highlight ? AppPalette.warning : AppPalette.muted)),
+        subtitle: Text(subtitle, style: TextStyle(color: highlight ? context.palette.warning : context.palette.muted)),
         trailing: const Icon(Icons.chevron_right),
         onTap: onTap,
       ),
@@ -787,17 +777,17 @@ class _MenuTile extends StatelessWidget {
 }
 
 
-Widget _kv(String key, String value) => Padding(
+Widget _kv(String key, String value) => Builder(builder: (context) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 6),
   child: Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Expanded(child: Text(key, style: const TextStyle(color: AppPalette.muted))),
+      Expanded(child: Text(key, style: TextStyle(color: context.palette.muted))),
       const SizedBox(width: 12),
       Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w600))),
     ],
   ),
-);
+));
 
 // ---------------------------------------------------------------------------
 // Checklist mingguan
@@ -848,8 +838,8 @@ class _WeeklyChecklistScreenState extends ConsumerState<WeeklyChecklistScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Checklist Mingguan'), backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Checklist Mingguan'), backgroundColor: context.palette.background),
     body: FutureBuilder<WeeklyChecklist>(
       future: _future,
       builder: (context, snapshot) {
@@ -879,7 +869,7 @@ class _WeeklyChecklistScreenState extends ConsumerState<WeeklyChecklistScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(item.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                      Text(item.guidance, style: const TextStyle(color: AppPalette.muted)),
+                      Text(item.guidance, style: TextStyle(color: context.palette.muted)),
                       if (checklist.lastResults[item.label] != null)
                         Text('Hasil terakhir: ${checklist.lastResults[item.label] == 'ok' ? 'Baik' : 'Perlu perhatian'}', style: const TextStyle(fontSize: 12)),
                       const SizedBox(height: 10),
@@ -911,7 +901,7 @@ class _WeeklyChecklistScreenState extends ConsumerState<WeeklyChecklistScreen> {
               ),
             const SizedBox(height: 8),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
+              style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(48)),
               onPressed: _busy ? null : () => _submit(checklist),
               child: _busy ? const CircularProgressIndicator() : const Text('Simpan checklist'),
             ),
@@ -945,8 +935,8 @@ class _CostScreenState extends ConsumerState<CostScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Biaya Perawatan'), backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Biaya Perawatan'), backgroundColor: context.palette.background),
     body: FutureBuilder<CostSummary>(
       future: _future,
       builder: (context, snapshot) {
@@ -962,7 +952,7 @@ class _CostScreenState extends ConsumerState<CostScreen> {
           children: [
             Container(
               padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(color: AppPalette.primary, borderRadius: BorderRadius.circular(18)),
+              decoration: BoxDecoration(color: context.palette.primary, borderRadius: BorderRadius.circular(18)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1079,8 +1069,8 @@ class _ShareHistoryScreenState extends ConsumerState<ShareHistoryScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Bagikan Riwayat Servis'), backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Bagikan Riwayat Servis'), backgroundColor: context.palette.background),
     body: RefreshIndicator(
       onRefresh: _reload,
       child: ListView(
@@ -1091,7 +1081,7 @@ class _ShareHistoryScreenState extends ConsumerState<ShareHistoryScreen> {
           ),
           _sectionLabel('Unduh PDF'),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
+            style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(48)),
             onPressed: _busy ? null : _downloadPdf,
             icon: const Icon(Icons.picture_as_pdf_outlined),
             label: const Text('Unduh PDF riwayat servis'),
@@ -1116,11 +1106,11 @@ class _ShareHistoryScreenState extends ConsumerState<ShareHistoryScreen> {
                 OutlinedButton.icon(onPressed: _busy ? null : _create, icon: const Icon(Icons.link), label: const Text('Buat tautan')),
                 if (_newUrl != null) ...[
                   const SizedBox(height: 12),
-                  const Text('Tautan baru (sudah disalin, hanya ditampilkan sekali):', style: TextStyle(fontSize: 12, color: AppPalette.muted)),
+                  Text('Tautan baru (sudah disalin, hanya ditampilkan sekali):', style: TextStyle(fontSize: 12, color: context.palette.muted)),
                   SelectableText(_newUrl!, style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
-                  const Text('Catatan: alamat localhost hanya bisa dibuka di komputer ini. Untuk dibagikan ke orang lain, API perlu bisa diakses dari internet.',
-                      style: TextStyle(fontSize: 11, color: AppPalette.muted)),
+                  Text('Catatan: alamat localhost hanya bisa dibuka di komputer ini. Untuk dibagikan ke orang lain, API perlu bisa diakses dari internet.',
+                      style: TextStyle(fontSize: 11, color: context.palette.muted)),
                 ],
               ],
             ),
@@ -1141,7 +1131,7 @@ class _ShareHistoryScreenState extends ConsumerState<ShareHistoryScreen> {
                       child: _Panel(
                         padding: EdgeInsets.zero,
                         child: ListTile(
-                          leading: Icon(link.active ? Icons.link : Icons.link_off, color: link.active ? AppPalette.good : AppPalette.muted),
+                          leading: Icon(link.active ? Icons.link : Icons.link_off, color: link.active ? context.palette.good : context.palette.muted),
                           title: Text(link.active ? 'Aktif' : (link.revokedAt != null ? 'Dicabut' : 'Kedaluwarsa')),
                           subtitle: Text('Dibuat ${link.createdAt == null ? '-' : _day.format(link.createdAt!.toLocal())} • berlaku s.d. ${link.expiresAt == null ? '-' : _day.format(link.expiresAt!.toLocal())}'),
                           trailing: link.active ? TextButton(onPressed: () => _revoke(link), child: const Text('Cabut')) : null,
@@ -1220,8 +1210,8 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Foto Bukti Servis'), backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Foto Bukti Servis'), backgroundColor: context.palette.background),
     body: FutureBuilder<List<ServicePhoto>>(
       future: _future,
       builder: (context, snapshot) {
@@ -1234,7 +1224,7 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
             const _Panel(child: Text('Foto bukti servis hanya bisa dilihat olehmu.')),
             const SizedBox(height: 12),
             FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(48)),
+              style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(48)),
               onPressed: _busy || photos.length >= _maxPhotos ? null : _add,
               icon: const Icon(Icons.add_a_photo_outlined),
               label: Text(photos.length >= _maxPhotos ? 'Batas 5 foto tercapai' : 'Tambah foto (${photos.length}/$_maxPhotos)'),
@@ -1258,7 +1248,7 @@ class _RecordPhotosScreenState extends ConsumerState<RecordPhotosScreen> {
                           future: ref.read(motorRepositoryProvider).photoBytes(widget.motorcycleId, widget.recordId, photo.id),
                           builder: (context, image) => image.hasData
                               ? Image.memory(image.data!, fit: BoxFit.cover)
-                              : Container(color: AppPalette.border, child: image.hasError ? const Icon(Icons.broken_image) : null),
+                              : Container(color: context.palette.border, child: image.hasError ? const Icon(Icons.broken_image) : null),
                         ),
                       ),
                       Positioned(
