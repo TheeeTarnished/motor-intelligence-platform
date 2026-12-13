@@ -172,7 +172,7 @@ export function proxyError(status: number, message: string): NextResponse {
  * { codeRequired, challengeId, email, expiresIn }. The browser only needs the challenge id
  * to send the code to /api/auth/verify-code, which then sets the session cookies.
  */
-export async function forwardCodeChallenge(path: '/auth/login' | '/auth/register', body: unknown, fallback: string): Promise<NextResponse> {
+export async function forwardCodeChallenge(path: '/auth/login' | '/auth/register' | '/auth/resend-code', body: unknown, fallback: string): Promise<NextResponse> {
   try {
     const upstream = await fetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
@@ -203,5 +203,50 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
     return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Calls an API route that answers with a session (verify-code, demo) and keeps the tokens
+ * in HttpOnly cookies; the browser JSON only gets { message }.
+ */
+export async function forwardSession(path: '/auth/verify-code' | '/auth/demo', body: unknown, fallback: string): Promise<NextResponse> {
+  try {
+    const upstream = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body ?? {}),
+      cache: 'no-store',
+    });
+    const responseBody = await readJson(upstream);
+    if (!upstream.ok) return proxyError(upstream.status, backendError(responseBody, fallback));
+    const tokenPayload = getTokenPayload(authEnvelopeData(responseBody));
+    if (!tokenPayload || typeof tokenPayload.accessToken !== 'string' || typeof tokenPayload.refreshToken !== 'string') {
+      return proxyError(502, 'Respons token backend belum sesuai kontrak.');
+    }
+    const response = NextResponse.json({ message: 'Login berhasil.' });
+    setAuthCookies(response, tokenPayload);
+    return response;
+  } catch {
+    return proxyError(502, 'Layanan belum dapat dihubungi. Coba lagi nanti.');
+  }
+}
+
+/** Forgot/reset password: no session is created here, so only the API's message is passed on. */
+export async function forwardMessage(path: '/auth/forgot-password' | '/auth/reset-password', body: unknown, fallback: string, success: string): Promise<NextResponse> {
+  try {
+    const upstream = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const responseBody = await readJson(upstream);
+    if (!upstream.ok) return proxyError(upstream.status, backendError(responseBody, fallback));
+    const data = authEnvelopeData(responseBody) as Record<string, unknown> | null;
+    const message = data && typeof data.message === 'string' ? data.message : success;
+    return NextResponse.json({ message });
+  } catch {
+    return proxyError(502, 'Layanan belum dapat dihubungi. Coba lagi nanti.');
   }
 }

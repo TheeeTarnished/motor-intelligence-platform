@@ -5,6 +5,10 @@ import { POST as logout } from '../src/app/api/auth/logout/route';
 import { POST as refresh } from '../src/app/api/auth/refresh/route';
 import { POST as register } from '../src/app/api/auth/register/route';
 import { POST as verifyCode } from '../src/app/api/auth/verify-code/route';
+import { POST as demo } from '../src/app/api/auth/demo/route';
+import { POST as resendCode } from '../src/app/api/auth/resend-code/route';
+import { POST as forgotPassword } from '../src/app/api/auth/forgot-password/route';
+import { POST as resetPassword } from '../src/app/api/auth/reset-password/route';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -127,5 +131,70 @@ describe('NestJS auth route proxies', () => {
     expect(response.cookies.getAll().map((cookie) => cookie.name)).toEqual(['mip_access_token', 'mip_refresh_token']);
     expect(response.cookies.get('mip_access_token')?.maxAge).toBe(0);
     expect(response.cookies.get('mip_refresh_token')?.maxAge).toBe(0);
+  });
+
+  it('demo signs in through cookies only and passes "disabled" through', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sessionResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await demo();
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ message: 'Login berhasil.' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3001/api/v1/auth/demo');
+    expect(response.cookies.get('mip_access_token')?.value).toBe('access-token');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: false, error: { code: 'DEMO_DISABLED', message: 'Akun demo tidak tersedia' },
+    }), { status: 403 })));
+    const disabled = await demo();
+    expect(disabled.status).toBe(403);
+    expect(await disabled.json()).toEqual({ message: 'Akun demo tidak tersedia' });
+    expect(disabled.cookies.getAll()).toEqual([]);
+  });
+
+  it('resend-code forwards only the challenge id and returns the new challenge', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(challengeResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await resendCode(request('/api/auth/resend-code', { challengeId: 'old', extra: 'x' }));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).challengeId).toBe('challenge-1');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3001/api/v1/auth/resend-code');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ challengeId: 'old' });
+    expect(response.cookies.getAll()).toEqual([]);
+  });
+
+  it('forgot-password forwards the email and returns the neutral API message', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: true, data: { sent: true, message: 'Jika email terdaftar, kode atur ulang kata sandi sudah dikirim.' },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await forgotPassword(request('/api/auth/forgot-password', { email: 'rider@example.com' }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ message: 'Jika email terdaftar, kode atur ulang kata sandi sudah dikirim.' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'rider@example.com' });
+  });
+
+  it('reset-password sends email, code and password, sets no cookies, and passes errors through', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: true, data: { reset: true, message: 'Kata sandi sudah diganti. Silakan masuk dengan kata sandi baru.' },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const body = { email: 'rider@example.com', code: '123456', password: 'newpassword1' };
+    const response = await resetPassword(request('/api/auth/reset-password', body));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ message: 'Kata sandi sudah diganti. Silakan masuk dengan kata sandi baru.' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(body);
+    expect(response.cookies.getAll()).toEqual([]);
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: false, error: { code: 'INVALID_CODE', message: 'Kode salah atau sudah kedaluwarsa' },
+    }), { status: 401 })));
+    const wrong = await resetPassword(request('/api/auth/reset-password', { ...body, code: '000000' }));
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({ message: 'Kode salah atau sudah kedaluwarsa' });
   });
 });
