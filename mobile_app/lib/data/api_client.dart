@@ -136,8 +136,8 @@ class ApiClient {
   Future<dynamic> patch(String path, {Object? data}) async =>
       _unwrap(await dio.patch<dynamic>(path, data: data));
 
-  Future<dynamic> delete(String path) async =>
-      _unwrap(await dio.delete<dynamic>(path));
+  Future<dynamic> delete(String path, {Object? data}) async =>
+      _unwrap(await dio.delete<dynamic>(path, data: data));
 
   dynamic _unwrap(Response<dynamic> response) {
     final body = response.data;

@@ -4,7 +4,7 @@ import { Response } from 'express';
 import { AuthenticatedUser, CurrentUser } from '../common/current-user.decorator';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { MAX_PHOTO_BYTES } from '../photos/photos.service';
-import { UpdateMeDto } from './users.dto';
+import { DeleteAccountDto, UpdateMeDto } from './users.dto';
 import { UsersService } from './users.service';
 
 @Controller('users/me')
@@ -14,6 +14,11 @@ export class UsersController {
 
   @Get() me(@CurrentUser() user: AuthenticatedUser) { return this.users.me(user.id); }
   @Patch() update(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateMeDto) { return this.users.update(user.id, dto); }
+
+  /** Permanently deletes the account and everything it owns; asks for the password again. */
+  @Delete() deleteAccount(@CurrentUser() user: AuthenticatedUser, @Body() dto: DeleteAccountDto) {
+    return this.users.deleteAccount(user.id, dto.password);
+  }
 
   @Put('avatar')
   @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))

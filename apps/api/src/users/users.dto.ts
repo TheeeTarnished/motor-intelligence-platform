@@ -17,3 +17,10 @@ export class UpdateMeDto {
   @MaxLength(30)
   phone?: string | null;
 }
+
+export class DeleteAccountDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  password!: string;
+}

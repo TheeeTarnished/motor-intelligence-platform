@@ -140,6 +140,13 @@ class AuthRepository {
     ),
   );
 
+  /// Permanently deletes the account on the server (password asked again),
+  /// then forgets the session on this device.
+  Future<void> deleteAccount(String password) async {
+    await _api.delete('/users/me', data: {'password': password});
+    await _tokens.clear();
+  }
+
   Future<void> logout() async {
     final refresh = await _tokens.readRefreshToken();
     try {

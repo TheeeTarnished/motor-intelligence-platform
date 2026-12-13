@@ -144,3 +144,12 @@ a:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Delete account (shown after sign-in) */
+.danger-zone { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); text-align: left; }
+.danger-zone h3 { margin: 0 0 6px; color: var(--danger); font-size: 17px; }
+.danger-zone .hint { margin: 0 0 14px; }
+.danger-link { margin-top: 24px; }
+.danger-link:hover:not(:disabled) { color: var(--danger); }
+.btn.danger { background: var(--danger); color: #fff; box-shadow: 0 8px 20px rgba(180, 35, 24, .22); }
+.btn.danger:hover:not(:disabled) { filter: brightness(1.1); }
