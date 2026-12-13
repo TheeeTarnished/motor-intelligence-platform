@@ -1,3 +1,5 @@
+import { RidingContext } from '../diagnostic/riding-context';
+
 export interface AiQuestionRequest {
   component: { code: string; name: string; category: string };
   motorcycle: { brand: string; model: string; productionYear: number; variant?: string | null };
@@ -6,6 +8,8 @@ export interface AiQuestionRequest {
   askedQuestions: string[];
   /** Service history known to the backend (never invented by the model). */
   service: { hasServiceRecord: boolean; lastServiceAt?: string | null; servicePercent?: number | null };
+  /** How the motorcycle was ridden over the last 30 days (numbers only); null when too few trips. */
+  riding: RidingContext | null;
   /** True when no more follow-ups are allowed; the provider must return `complete`. */
   mustComplete: boolean;
 }

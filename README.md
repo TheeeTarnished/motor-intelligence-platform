@@ -119,7 +119,7 @@ Detail durasi refresh ditetapkan pada implementasi awal, dapat dikonfigurasi/dir
 - **User, RefreshToken, EmailCode** — akun (password hash, `emailVerifiedAt`, `sessionsRevokedAt`), refresh token hash/expiry/revocation, serta kode email sekali pakai (HMAC, tujuan `sign_in`/`reset_password`, kedaluwarsa, jumlah percobaan).
 - **Motorcycle, MotorcycleComponent, Component** — kendaraan dan kompatibilitas komponen.
 - **OdometerLog** — catatan odometer (`source`: `manual` dari speedometer, `trip` dari perjalanan GPS).
-- **Trip** — ringkasan perjalanan GPS (km, durasi, waktu istirahat, kecepatan rata-rata dari waktu bergerak/maks, tanda kecepatan tidak wajar, `journeyId` untuk bagian satu perjalanan, status `unassigned`/`assigned`/`not_mine`). Rute detail tidak pernah dikirim ke server.
+- **Trip** — ringkasan perjalanan GPS (km, durasi, waktu istirahat, lalu lintas dan tanjakan/turunan dari HP, kecepatan rata-rata dari waktu bergerak/maks, tanda kecepatan tidak wajar, `journeyId` untuk bagian satu perjalanan, status `unassigned`/`assigned`/`not_mine`). Rute detail tidak pernah dikirim ke server.
 - **MaintenanceRule** — interval, profil kendaraan yang berlaku, referensi sumber dan versi.
 - **MaintenanceRecord, MaintenanceItem, Inspection, InspectionItem** — riwayat perawatan dan pemeriksaan.
 - **MaintenanceSchedule, Notification** — status jadwal dan pemberitahuan in-app.
@@ -305,6 +305,7 @@ Base URL lokal: `http://localhost:3001/api/v1`.
 | `GET` | `/trips?motorcycleId=&status=` | Riwayat perjalanan GPS (per motor / belum dipilih / bukan motor saya). |
 | `POST` | `/trips` | Simpan ringkasan perjalanan (idempoten per `clientTripId`; boleh langsung membawa `motorcycleId` atau `notMine`; `restSeconds` = waktu istirahat, `journeyId` = bagian dari perjalanan yang sama). |
 | `POST` | `/trips/:id/assign` | "Tadi pakai motor apa?": `{ motorcycleId }` menambah km ke odometer, `{ motorcycleId: null }` = bukan motor saya. |
+| `GET` | `/trips/pattern?motorcycleId=` | Pola berkendara 30 hari satu motor: waktu macet/padat/lancar, tanjakan/turunan, dan `suggestHeavyTraffic` (saran profil "Sering macet"). |
 | `DELETE` | `/trips/:id` | Hapus perjalanan; km dikurangi lagi hanya jika odometer belum berubah sejak perjalanan itu. |
 | `GET`, `POST` | `/motorcycles/:id/maintenance-records` | Riwayat dan catatan perawatan/penggantian. |
 | `GET`, `POST` | `/motorcycles/:id/inspections` | Riwayat pemeriksaan. |
@@ -458,7 +459,7 @@ Rekam perjalanan GPS tahap 1 (2026-12-06, branch `feature/gps-trip-tracking`, di
 - **Database:** migrasi aditif `20261206110000_gps_trips` (tabel `Trip`, kolom `Motorcycle.tripMetersCarry`, `OdometerLog.source`; backup sebelum migrasi di `backups/motor-intelligence-20261206-104423-pre-trips.dump`).
 - **API (`apps/api/src/trips`):** server hanya menerima ringkasan; durasi dan kecepatan rata-rata dihitung ulang dari waktu mulai/selesai. Rata-rata > 110 km/j ditandai "tidak wajar" (selain tanda dari HP). Km bulat ditambahkan ke odometer, sisa meter (`tripMetersCarry`) dibawa ke perjalanan berikutnya supaya perjalanan pendek tetap terhitung. Satu perjalanan hanya bisa dihitung sekali. Bacaan speedometer manual boleh lebih kecil dari odometer untuk mengoreksi km GPS sejak bacaan manual terakhir, tetapi tidak di bawah catatan servis/pemeriksaan.
 - **Flutter (`mobile_app/lib/trip`, `lib/ui/trip_screens.dart`):** peta OpenStreetMap (`flutter_map`, tanpa API key) untuk titik rumah + radius 100–2000 m; GPS lewat `geolocator` dengan foreground service Android bernotifikasi "Sedang merekam perjalanan" (saat menunggu: "Rekam perjalanan otomatis aktif"). Filter: bacaan dengan akurasi > 50 m dibuang, lompatan > 200 km/j dibuang, gerakan di bawah akurasi dianggap diam; kecepatan > 150 km/j selama ≥ 30 detik menandai perjalanan. Perjalanan otomatis < 300 m (manual < 50 m) dianggap gangguan GPS. Titik rumah, rute, rekaman berjalan, dan antrean unggah (saat offline) disimpan di HP per akun (`path_provider`), bukan di server. "Mode simulasi (uji)" di layar Titik rumah memutar rute contoh keluar-masuk lingkaran (sekitar 3,6 km, termasuk satu lompatan GPS yang dibuang) supaya bisa dites di Windows.
-- **Batasan tahap 1:** jarak di dalam lingkaran rumah tidak ikut terhitung (pakai radius kecil); jika aplikasi ditutup paksa (swipe), pemantauan berhenti sampai aplikasi dibuka lagi; izin lokasi "saat aplikasi dipakai" cukup selama notifikasi perjalanan tampil, "Selalu" lebih andal. Analisis macet/tanjakan dan pola berkendara AI belum dibuat (tahap berikutnya).
+- **Batasan tahap 1:** jarak di dalam lingkaran rumah tidak ikut terhitung (pakai radius kecil); jika aplikasi ditutup paksa (swipe), pemantauan berhenti sampai aplikasi dibuka lagi; izin lokasi "saat aplikasi dipakai" cukup selama notifikasi perjalanan tampil, "Selalu" lebih andal. Pola berkendara untuk AI diagnosis belum dibuat (tahap berikutnya).
 - **Dependensi baru Flutter:** `geolocator`, `flutter_map`, `latlong2`, `path_provider`. Izin baru: lokasi (presisi + latar belakang), foreground service lokasi, notifikasi (Android); `NSLocation*UsageDescription` + background mode lokasi (iOS).
 
 Mode istirahat saat berhenti lama (2026-12-07, branch `feature/gps-trip-tracking`):
@@ -469,6 +470,38 @@ Mode istirahat saat berhenti lama (2026-12-07, branch `feature/gps-trip-tracking
 - **Hemat baterai:** GPS presisi hanya saat bergerak, kepadatan titik mengikuti jarak tempuh (tiap 10 m), dan saat baterai di bawah 20% akurasi diturunkan (tiap 20 m, interval 10 detik). Level baterai dicek saat mulai dan tiap 5 menit.
 - **Database:** migrasi aditif `20261207090000_trip_rest_segments` (kolom `Trip.restSeconds` default 0, `Trip.journeyId`; backup sebelum migrasi di `backups/motor-intelligence-20261207-122815-pre-trip-rest.dump`). Rute contoh di Mode simulasi kini punya berhenti 6 menit supaya mode istirahat bisa dites di Windows (sensor gerak tidak ada di desktop/simulasi; di sana istirahat dideteksi dari lokasi saja).
 - **Dependensi dan izin baru:** `flutter_activity_recognition`, `battery_plus`; izin `ACTIVITY_RECOGNITION` (Android) dan `NSMotionUsageDescription` (iOS). Izin sensor gerak diminta saat menyalakan rekam otomatis atau menekan Mulai perjalanan; jika ditolak, mode istirahat tetap jalan dengan lokasi saja.
+
+Lalu lintas dan tanjakan/turunan dari perjalanan (2026-12-11, branch `feature/trip-traffic-terrain`, pilihan A 2026-12-10):
+- **Dihitung di HP dari rute** (`analyzeRoad` di `mobile_app/lib/trip/trip_engine.dart`); server hanya menerima angkanya, rute tetap di HP.
+- **Tersendat** = jalan di bawah 15 km/j, termasuk berhenti sebentar 10 detik sampai 2 menit (lampu merah); jumlah berhenti sebentar dicatat. **Singgah** = diam di satu titik lebih dari 2 menit (warung, pinggir jalan): bukan macet dan tidak dihitung waktu berkendara. Lebih dari 5 menit = mode istirahat, lebih dari 30 menit = perjalanan dipecah (sudah ada).
+- **Label per perjalanan** (dihitung server dari waktu berkendara = durasi − istirahat − singgah): **Macet** jika tersendat ≥ 40% atau rata-rata < 15 km/j, **Padat** 20–40%, **Lancar** < 20%. Rata-rata kecepatan kini juga tidak menghitung waktu singgah.
+- **Tanjakan/turunan** dari ketinggian GPS yang dihaluskan (rata-rata 100 m kiri-kanan, dibaca tiap 50 m): km jalan dengan kemiringan ≥ 5% naik/turun dan total naik/turun (m). Butuh ketinggian di ≥ 70% titik dan rute ≥ 500 m; ketinggian dengan galat > 25 m dibuang. Batasan: ketinggian GPS meleset sekitar ±10 m, jadi bukit besar terbaca, gundukan kecil tidak.
+- **Pola berkendara 30 hari** di halaman motor: persen waktu lancar/padat/macet dan total tanjakan/turunan. Jika minimal 10 perjalanan berdata dan ≥ 50% waktu berkendara ada di perjalanan Macet, sementara profil masih Normal, muncul saran "Pakai jadwal pemakaian berat" (satu tekan mengubah profil ke "Sering macet"; jadwal memakai batas bawah interval sesuai manual pabrikan). Profil tidak pernah berubah sendiri. Banjir, jalan rusak, dan komersial tetap dipilih manual.
+- **Tanjakan/turunan dan macet kini ikut menghitung keausan.** Lihat bagian "Keausan dari pola berkendara" di bawah.
+- **Database:** migrasi aditif `20261211090000_trip_road_conditions` (7 kolom nullable di `Trip`: `slowSeconds`, `stopCount`, `stopoverSeconds`, `climbMeters`, `descentMeters`, `uphillMeters`, `downhillMeters`; backup sebelum migrasi `backups/motor-intelligence-20261211-025343-pre-trip-road.dump`). Perjalanan lama tetap null dan tampil "belum ada data".
+- Rute contoh Mode simulasi kini punya tanjakan 6% (54 m) dan lampu merah 45 detik. Angka batas masih perkiraan dan perlu dicek saat tes di jalan.
+
+Keausan dari pola berkendara dan AI diagnosis (2026-12-11, branch `feature/trip-traffic-terrain`, pilihan A). Rincian dan sumber ada di `docs/data/keausan-pola-berkendara.md`.
+
+**Cara km dihitung**
+- **Bobot per kondisi:** sisa interval servis tidak hanya turun karena km dan waktu. Km saat **macet** (padat setengahnya), **tanjakan**, dan **turunan** dihitung lebih berat, hanya untuk komponen yang memang lebih cepat aus pada kondisi itu:
+  - macet: rem, kopling/CVT/V-belt, oli;
+  - tanjakan: kopling/CVT/V-belt, rantai-gir, oli;
+  - turunan: rem.
+- **Batas bobot:** bobot terbesar = interval normal ÷ interval pemakaian berat dari sumber servis, misalnya kampas rem 15.000/10.000 = ×1,5. Komponen tanpa rentang interval tidak ditambah. Satu km tidak pernah dihitung lebih dari batas itu.
+- **Profil "Sering macet":** profil ini sudah memakai batas bawah interval, jadi tidak ditambah lagi.
+- **Data yang dipakai:** hanya perjalanan GPS yang punya data jalan, setelah servis terakhir komponen itu.
+- **Odometer tidak diubah:** jadwal hanya memakai odometer + tambahan km (`ridingWear` di tiap jadwal: `extraKm`, `maxFactor`, `reasons`).
+
+**Tampilan di HP**
+- **Detail komponen:** menampilkan "Termasuk +X km keausan karena macet dan turunan ...".
+
+**Pola berkendara di AI diagnosis**
+- **Isi pola:** pola 30 hari dikirim ke AI sebagai latar belakang (prompt `claude-diagnostic-v3`), berupa angka saja tanpa lokasi. Isinya persen lancar/padat/macet, berhenti sebentar per 10 km, km tanjakan/turunan, km per hari, dan tambahan km komponen itu.
+- **Batas peran AI:** AI memakainya untuk memilih pertanyaan lanjutan dan menjelaskan, bukan sebagai bukti kerusakan. **AI tidak mengubah persen.**
+- **Disimpan di hasil:** pola yang sama disimpan di hasil (`DiagnosticResult.ridingContextJson`) dan tampil di layar hasil sebagai "Pola berkendara 30 hari", minimal 3 perjalanan berdata. Bagian ini tetap berjalan walau AI belum aktif.
+
+**Database:** migrasi aditif `20261211100000_diagnostic_riding_context` (1 kolom JSONB nullable). Backup sebelum migrasi: `backups/motor-intelligence-20261211-032047-pre-diagnostic-riding.dump`.
 
 Kebijakan lama simpan data (keputusan 2026-12-07, opsi A):
 - **Pemeriksaan AI yang tidak disimpan** (belum ditekan "Simpan hasil") dihapus otomatis 6 bulan setelah dimulai, beserta pertanyaan, jawaban, dan hasilnya. Pembersihan jalan saat API menyala dan sekali sehari (`apps/api/src/diagnostic/retention.ts`).

@@ -18,6 +18,9 @@ class TripRecord {
     this.kmAdded,
     this.restSeconds = 0,
     this.journeyId,
+    this.road,
+    this.ridingSeconds,
+    this.traffic,
   });
 
   final String id;
@@ -42,6 +45,15 @@ class TripRecord {
   /// Segments of one ride from home and back share this id.
   final String? journeyId;
 
+  /// Traffic and slopes read on the phone; null for trips recorded before that.
+  final RoadSummary? road;
+
+  /// Time riding (rest and roadside stops left out), from the server.
+  final int? ridingSeconds;
+
+  /// macet | padat | lancar, from the server; null when not known.
+  final String? traffic;
+
   bool get flagged => flagReason != null;
 
   factory TripRecord.fromJson(Map<String, dynamic> json) {
@@ -62,6 +74,9 @@ class TripRecord {
       kmAdded: json['kmAdded'] is num ? (json['kmAdded'] as num).toInt() : null,
       restSeconds: number(json['restSeconds']).round(),
       journeyId: json['journeyId']?.toString(),
+      road: RoadSummary.fromJson(json),
+      ridingSeconds: json['ridingSeconds'] is num ? (json['ridingSeconds'] as num).toInt() : null,
+      traffic: json['traffic']?.toString(),
     );
   }
 }
@@ -109,6 +124,62 @@ class PendingTrip {
     flagReason: s.flagReason,
     journeyId: s.journeyId,
   );
+}
+
+const trafficLabels = {'macet': 'Macet', 'padat': 'Padat', 'lancar': 'Lancar'};
+
+/// Traffic and slopes of one motorcycle over the last 30 days (from the server).
+class RidingPattern {
+  const RidingPattern({
+    required this.days,
+    required this.trips,
+    required this.analyzedTrips,
+    required this.ridingSeconds,
+    required this.macetShare,
+    required this.stopCount,
+    required this.suggestHeavyTraffic,
+    required this.usageProfile,
+    this.uphillMeters,
+    this.downhillMeters,
+    this.climbMeters,
+    this.slopeDistanceMeters = 0,
+  });
+
+  final int days;
+  final int trips;
+  final int analyzedTrips;
+
+  /// Riding seconds per macet / padat / lancar.
+  final Map<String, int> ridingSeconds;
+  final double macetShare;
+  final int stopCount;
+  final bool suggestHeavyTraffic;
+  final String usageProfile;
+  final int? uphillMeters;
+  final int? downhillMeters;
+  final int? climbMeters;
+  final int slopeDistanceMeters;
+
+  int get totalSeconds => ridingSeconds.values.fold(0, (a, b) => a + b);
+
+  factory RidingPattern.fromJson(Map<String, dynamic> json) {
+    int n(Object? v) => v is num ? v.round() : 0;
+    final seconds = json['ridingSeconds'];
+    return RidingPattern(
+      days: n(json['days']),
+      trips: n(json['trips']),
+      analyzedTrips: n(json['analyzedTrips']),
+      ridingSeconds: {for (final k in trafficLabels.keys) k: n(seconds is Map ? seconds[k] : null)},
+      macetShare: (json['macetShare'] as num?)?.toDouble() ?? 0,
+      stopCount: n(json['stopCount']),
+      suggestHeavyTraffic: json['suggestHeavyTraffic'] == true,
+      usageProfile: '${json['usageProfile'] ?? 'normal'}',
+      uphillMeters: json['uphillMeters'] is num ? n(json['uphillMeters']) : null,
+      downhillMeters: json['downhillMeters'] is num ? n(json['downhillMeters']) : null,
+      climbMeters: json['climbMeters'] is num ? n(json['climbMeters']) : null,
+      slopeDistanceMeters: n(json['slopeDistanceMeters']),
+    );
+  }
 }
 
 /// Rides among [trips]: segments of the same ride count once.

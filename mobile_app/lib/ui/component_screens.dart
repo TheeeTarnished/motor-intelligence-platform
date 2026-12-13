@@ -558,6 +558,11 @@ class _ConditionCard extends StatelessWidget {
               valueColor: item.remainingKm != null && item.remainingKm! < 0 ? AppPalette.danger : null)
         else if (item.schedules.isNotEmpty)
           _row('Sisa interval servis', 'Belum dapat dihitung', note: 'Catat servis atau penggantian terakhir komponen ini.'),
+        if (item.intervalPercent != null && item.ridingWear != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(ridingWearNote(item.ridingWear!), style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
+          ),
         if (item.estimateDays != null)
           _row('Estimasi', '± ${item.estimateDays} hari lagi', note: 'Dari ${item.estimateBasis ?? 'riwayat odometer'}'),
       ]),
@@ -774,4 +779,15 @@ class _ComponentHistoryScreenState extends _Reloading<ComponentHistoryScreen, Li
       },
     ),
   );
+}
+
+/// "Termasuk +12 km keausan karena macet dan turunan ..." for the interval row.
+String ridingWearNote(({int extraKm, List<String> reasons}) wear) {
+  final reasons = wear.reasons.isEmpty
+      ? 'kondisi jalan'
+      : wear.reasons.length == 1
+          ? wear.reasons.first
+          : '${wear.reasons.sublist(0, wear.reasons.length - 1).join(', ')} dan ${wear.reasons.last}';
+  return 'Termasuk +${wear.extraKm} km keausan karena $reasons dari perjalanan GPS. '
+      'Batasnya mengikuti interval pemakaian berat di sumber servis.';
 }

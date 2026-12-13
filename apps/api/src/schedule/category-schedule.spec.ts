@@ -97,6 +97,7 @@ describe('category schedules never mix categories', () => {
       },
       maintenanceSourceModel: { findMany: jest.fn().mockResolvedValue(sourceModels) },
       maintenanceRecord: { findMany: jest.fn().mockResolvedValue(records) },
+      trip: { findMany: jest.fn().mockResolvedValue([]) },
       maintenanceSchedule: { upsert: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn().mockResolvedValue(undefined),
     },
@@ -201,6 +202,7 @@ describe('category schedule with unknown motor facts', () => {
       maintenanceRule: { count: jest.fn().mockResolvedValue(4), findMany: jest.fn().mockResolvedValue(rules) },
       maintenanceSourceModel: { findMany: jest.fn().mockResolvedValue([src]) },
       maintenanceRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      trip: { findMany: jest.fn().mockResolvedValue([]) },
       maintenanceSchedule: { upsert: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn().mockResolvedValue(undefined),
     },
@@ -212,5 +214,20 @@ describe('category schedule with unknown motor facts', () => {
     expect(result.schedules.map((s: any) => s.ruleId).sort()).toEqual(['rear', 'tb']);
     expect(result.notes.map((n: any) => n.ruleId)).toEqual(['front']);
     expect(result.notes[0].missingFacts).toEqual(['jenis rem depan']);
+  });
+});
+
+describe('extra wear moves a part forward without touching the odometer', () => {
+  it('counts extra km toward due/overdue, remaining km and the interval percent', () => {
+    const oil = { intervalKm: 2000, intervalKmMax: 4000 };
+    const base = { performedAt: new Date('2026-01-01T00:00:00Z'), odometerValue: 10000 };
+    const now = new Date('2026-01-10T00:00:00Z');
+    const plain = evaluateRecurring(oil, base, 11000, false, now);
+    const worn = evaluateRecurring(oil, base, 11000, false, now, 500);
+    expect(plain.status).toBe('upcoming');
+    expect(plain.conditionPercent).toBe(75);
+    expect(worn.conditionPercent).toBe(63);
+    expect(worn.remainingKm).toBe(500);
+    expect(evaluateRecurring(oil, base, 11000, false, now, 1000).status).toBe('due');
   });
 });

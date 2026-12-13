@@ -12,7 +12,7 @@ import '../providers/app_providers.dart';
 import 'common.dart';
 import 'component_screens.dart' show ComponentSummaryPanel;
 import 'maintenance_screens.dart';
-import 'trip_screens.dart' show TripCard;
+import 'trip_screens.dart' show RidingPatternCard, TripCard;
 import '../trip/trip_controller.dart' show tripControllerProvider;
 import 'user_avatar.dart';
 
@@ -732,6 +732,8 @@ class _MotorcycleDetailScreenState extends ConsumerState<MotorcycleDetailScreen>
                 icon: const Icon(Icons.add_task),
                 label: const Text('Catat servis'),
               ),
+              _sectionLabel('Pola berkendara 30 hari'),
+              RidingPatternCard(motorcycleId: widget.id, onProfileChanged: _reload),
               _sectionLabel('Perawatan'),
               _MenuTile(icon: Icons.event_note, title: 'Jadwal servis', subtitle: 'Terlewat, jatuh tempo, dan berikutnya', onTap: () => _open('$_path/schedule')),
               _MenuTile(icon: Icons.build_circle_outlined, title: 'Komponen', subtitle: 'Komponen motor dan status perawatannya', onTap: () => _open('$_path/components')),

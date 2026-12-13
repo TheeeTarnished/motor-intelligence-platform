@@ -510,6 +510,11 @@ class _DiagnosticResultScreenState
                 summary: result['summary']?.toString(),
                 aiExplanation: result['aiExplanation'] == true,
               ),
+            if (result['ridingContextJson'] is Map)
+              _resultCard(
+                'Pola berkendara 30 hari',
+                ridingContextLines(Map<String, dynamic>.from(result['ridingContextJson'] as Map)).join('\n'),
+              ),
             const SizedBox(height: 6),
             _resultCard('Prioritas', _priorityLabels[priority] ?? priority ?? 'Tidak ditentukan oleh API'),
             _resultCard(
@@ -595,6 +600,22 @@ class _DiagnosticResultScreenState
       },
     ),
   );
+}
+
+/// Plain lines for the riding pattern stored with a diagnosis (numbers only, no places).
+List<String> ridingContextLines(Map<String, dynamic> c) {
+  num n(String key) => c[key] is num ? c[key] as num : 0;
+  String km(num v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1).replaceAll('.', ',');
+  final reasons = c['partWearReasons'] is List ? (c['partWearReasons'] as List).map((e) => '$e').toList() : const <String>[];
+  return [
+    '${n('trips').round()} perjalanan, rata-rata ${km(n('kmPerDay'))} km/hari',
+    'Lancar ${n('lancarPercent').round()}% · padat ${n('padatPercent').round()}% · macet ${n('macetPercent').round()}%',
+    'Berhenti sebentar ${km(n('shortStopsPer10Km'))}× per 10 km',
+    if (c['uphillKm'] is num || c['downhillKm'] is num) 'Tanjakan ${km(n('uphillKm'))} km · turunan ${km(n('downhillKm'))} km',
+    if (n('partExtraKm') > 0)
+      'Jadwal komponen ini dihitung +${n('partExtraKm').round()} km lebih aus${reasons.isEmpty ? '' : ' karena ${reasons.join(', ')}'}',
+    'Dipakai sebagai latar belakang, bukan bukti kerusakan.',
+  ];
 }
 
 const _priorityLabels = {

@@ -72,6 +72,8 @@ export function evaluateRecurring(
   currentOdometer: number,
   heavyUse: boolean,
   now = new Date(),
+  /** Extra wear from heavy riding (riding-wear.ts): km the part has "felt" on top of the odometer. */
+  extraKm = 0,
 ): Evaluation {
   const empty: Evaluation = {
     status: 'unknown', dueOdometer: null, dueDate: null, overdueOdometer: null, overdueDate: null,
@@ -91,17 +93,19 @@ export function evaluateRecurring(
   const overdueDate = moMax ? addUtcMonths(baseline.performedAt, moMax) : null;
   if (dueOdometer == null && dueDate == null) return empty;
 
+  // The part counts the odometer plus the extra wear; the odometer itself is not changed.
+  const worn = currentOdometer + Math.max(0, extraKm);
   const reached = (km: number | null, date: Date | null) =>
-    (km != null && currentOdometer >= km) || (date != null && now >= date);
+    (km != null && worn >= km) || (date != null && now >= date);
   const status: ScheduleStatus = reached(overdueOdometer, overdueDate) ? 'overdue' : reached(dueOdometer, dueDate) ? 'due' : 'upcoming';
 
   const targetKm = status === 'upcoming' ? dueOdometer : overdueOdometer;
   const targetDate = status === 'upcoming' ? dueDate : overdueDate;
-  const remainingKm = targetKm != null ? targetKm - currentOdometer : null;
+  const remainingKm = targetKm != null ? targetKm - worn : null;
   const remainingDays = targetDate ? Math.ceil((targetDate.getTime() - now.getTime()) / DAY_MS) : null;
 
   const ratios: number[] = [];
-  if (overdueOdometer != null && baseKm != null && kmMax) ratios.push(Math.max(0, currentOdometer - baseKm) / kmMax);
+  if (overdueOdometer != null && baseKm != null && kmMax) ratios.push(Math.max(0, worn - baseKm) / kmMax);
   if (overdueDate) {
     const span = (overdueDate.getTime() - baseline.performedAt.getTime()) / DAY_MS;
     if (span > 0) ratios.push(Math.max(0, (now.getTime() - baseline.performedAt.getTime()) / DAY_MS) / span);

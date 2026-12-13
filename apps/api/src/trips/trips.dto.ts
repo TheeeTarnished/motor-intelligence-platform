@@ -17,6 +17,15 @@ export class CreateTripDto {
   @IsOptional() @IsInt() @Min(0) @Max(172_800) restSeconds?: number;
   /** Segments of one ride (split by long stops) share this id. */
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) journeyId?: string;
+  /** Traffic read from the route on the phone: time under 15 km/h incl. short stops, short stops, roadside stops over 2 min. */
+  @IsOptional() @IsInt() @Min(0) @Max(172_800) slowSeconds?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) stopCount?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(172_800) stopoverSeconds?: number;
+  /** Slopes from smoothed GPS height; omitted when the phone had no usable height. */
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) climbMeters?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) descentMeters?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000) uphillMeters?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(2_000_000) downhillMeters?: number;
   @IsOptional() @IsBoolean() flagged?: boolean;
   @IsOptional() @IsString() @MaxLength(200) flagReason?: string;
   /** Answer already given on the phone; omitted = ask later ("belum dipilih"). */
@@ -33,4 +42,8 @@ export class TripsQueryDto {
   @IsOptional() @IsUUID() motorcycleId?: string;
   @IsOptional() @IsIn(TRIP_STATUSES) status?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+export class RidingPatternQueryDto {
+  @IsUUID() motorcycleId!: string;
 }
