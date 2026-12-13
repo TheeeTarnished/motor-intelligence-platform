@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -1134,7 +1136,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ? const CircularProgressIndicator()
                 : const Text('Simpan profil'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 24),
+          Text('Tampilan', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          const ThemeModePicker(),
+          const SizedBox(height: 6),
+          Text('Disimpan di HP ini. Halaman masuk dan daftar tetap terang.',
+              style: TextStyle(fontSize: 12, color: context.palette.muted)),
+          const SizedBox(height: 24),
           OutlinedButton.icon(
             onPressed: () async {
               await ref.read(authProvider.notifier).logout();
@@ -1429,7 +1438,7 @@ class _DiagnosticStartScreenState extends ConsumerState<DiagnosticStartScreen> {
                                 '${missing[0].toUpperCase()}${missing.substring(1)}';
                             return Text(
                               '$label belum diketahui. Komponen yang relevansinya belum dapat dipastikan tidak ditampilkan.',
-                              style: const TextStyle(color: Colors.black54),
+                              style: TextStyle(color: context.palette.muted),
                             );
                           },
                         ),

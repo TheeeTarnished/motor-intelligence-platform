@@ -5,6 +5,7 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'providers/app_providers.dart';
 import 'ui/app_screens.dart';
+import 'ui/app_theme.dart';
 import 'data/auth_repository.dart';
 import 'ui/auth/forgot_password_screen.dart';
 import 'ui/auth/login_screen.dart';
@@ -32,6 +33,9 @@ const _publicRoutes = {
   '/forgot-password',
 };
 
+/// Login, register and code pages keep their approved light design in dark mode too.
+Widget _keepLight(Widget page) => Theme(data: lightAppTheme, child: page);
+
 /// Lets "Tadi pakai motor apa?" pop up over whatever screen is open when a trip ends.
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -42,15 +46,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/loading',
-        builder: (context, state) => const SessionLoadingScreen(),
+        builder: (context, state) => _keepLight(const SessionLoadingScreen()),
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) => _keepLight(const LoginScreen()),
       ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        builder: (context, state) => _keepLight(const RegisterScreen()),
       ),
       GoRoute(
         path: '/verify-code',
@@ -58,14 +62,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         // restart) the user starts again from the login form.
         redirect: (context, state) =>
             state.extra is CodeChallenge ? null : '/login',
-        builder: (context, state) =>
-            VerifyCodeScreen(challenge: state.extra! as CodeChallenge),
+        builder: (context, state) => _keepLight(VerifyCodeScreen(challenge: state.extra! as CodeChallenge)),
       ),
       GoRoute(
         path: '/forgot-password',
-        builder: (context, state) => ForgotPasswordScreen(
+        builder: (context, state) => _keepLight(ForgotPasswordScreen(
           initialEmail: state.extra is String ? state.extra! as String : null,
-        ),
+        )),
       ),
       GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
       GoRoute(
@@ -219,28 +222,9 @@ class MotorIntelligenceApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Motor Cerdas',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'PlusJakartaSans',
-        colorScheme: ColorScheme.fromSeed(seedColor: AppPalette.primary),
-        scaffoldBackgroundColor: AppPalette.background,
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFFE3E8E6)),
-          ),
-        ),
-        cardTheme: CardThemeData(
-          color: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-        ),
-      ),
+      theme: lightAppTheme,
+      darkTheme: darkAppTheme,
+      themeMode: ref.watch(themeModeProvider),
       routerConfig: router,
       builder: (context, child) => TripAskListener(navigatorKey: rootNavigatorKey, child: child ?? const SizedBox.shrink()),
     );

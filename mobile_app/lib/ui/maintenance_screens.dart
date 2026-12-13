@@ -6,17 +6,17 @@ import 'package:intl/intl.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
-import 'motor_dashboard.dart' show AppPalette;
+import 'app_theme.dart';
 
 final _km = NumberFormat.decimalPattern('id_ID');
 final _day = DateFormat('d MMM yyyy', 'id_ID');
 String _enc(String v) => Uri.encodeComponent(v);
 
-({String label, Color color, IconData icon}) statusStyle(String? status) => switch (status) {
-  'overdue' => (label: 'Terlewat', color: AppPalette.danger, icon: Icons.error_outline),
-  'due' => (label: 'Jatuh tempo', color: AppPalette.warning, icon: Icons.schedule),
-  'upcoming' => (label: 'Sesuai jadwal', color: AppPalette.good, icon: Icons.check_circle_outline),
-  _ => (label: 'Perlu data servis terakhir', color: AppPalette.muted, icon: Icons.help_outline),
+({String label, Color color, IconData icon}) statusStyle(BuildContext context, String? status) => switch (status) {
+  'overdue' => (label: 'Terlewat', color: context.palette.danger, icon: Icons.error_outline),
+  'due' => (label: 'Jatuh tempo', color: context.palette.warning, icon: Icons.schedule),
+  'upcoming' => (label: 'Sesuai jadwal', color: context.palette.good, icon: Icons.check_circle_outline),
+  _ => (label: 'Perlu data servis terakhir', color: context.palette.muted, icon: Icons.help_outline),
 };
 
 String _range(int? min, int? max, String unit) {
@@ -82,30 +82,30 @@ class _Card extends StatelessWidget {
   final Color? border;
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: context.palette.surface,
     clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: border ?? AppPalette.border)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: border ?? context.palette.border)),
     child: Padding(padding: padding, child: child),
   );
 }
 
-Widget _heading(String text, {String? subtitle}) => Padding(
+Widget _heading(String text, {String? subtitle}) => Builder(builder: (context) => Padding(
   padding: const EdgeInsets.fromLTRB(2, 20, 2, 10),
   child: Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppPalette.primaryDark)),
-      if (subtitle != null) Text(subtitle, style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
+      Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.palette.heading)),
+      if (subtitle != null) Text(subtitle, style: TextStyle(fontSize: 12, color: context.palette.muted)),
     ],
   ),
-);
+));
 
 class StatusChip extends StatelessWidget {
   const StatusChip(this.status, {super.key});
   final String? status;
   @override
   Widget build(BuildContext context) {
-    final style = statusStyle(status);
+    final style = statusStyle(context, status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: style.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
@@ -123,7 +123,7 @@ class ScheduleUnavailableCard extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.menu_book_outlined, color: AppPalette.muted),
+        Icon(Icons.menu_book_outlined, color: context.palette.muted),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -131,7 +131,7 @@ class ScheduleUnavailableCard extends StatelessWidget {
             children: [
               const Text('Jadwal servis belum dapat dihitung', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text(overview.message ?? 'Data perawatan untuk motor ini belum tersedia.', style: const TextStyle(color: AppPalette.muted)),
+              Text(overview.message ?? 'Data perawatan untuk motor ini belum tersedia.', style: TextStyle(color: context.palette.muted)),
             ],
           ),
         ),
@@ -146,7 +146,7 @@ class ScheduleRow extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
-    final style = statusStyle(schedule.status);
+    final style = statusStyle(context, schedule.status);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -164,11 +164,11 @@ class ScheduleRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(remainingText(schedule), style: TextStyle(color: style.color, fontSize: 13, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 2),
-                  Text(basisText(schedule), style: const TextStyle(color: AppPalette.muted, fontSize: 12)),
+                  Text(basisText(schedule), style: TextStyle(color: context.palette.muted, fontSize: 12)),
                 ],
               ),
             ),
-            if (onTap != null) const Icon(Icons.chevron_right, color: AppPalette.muted),
+            if (onTap != null) Icon(Icons.chevron_right, color: context.palette.muted),
           ],
         ),
       ),
@@ -176,15 +176,15 @@ class ScheduleRow extends StatelessWidget {
   }
 }
 
-Widget _sourceFooter(ScheduleOverview overview) => Padding(
+Widget _sourceFooter(ScheduleOverview overview) => Builder(builder: (context) => Padding(
   padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
   child: Text(
     'Sumber: ${overview.sourceReference ?? '-'}${overview.sourceVersion == null ? '' : ' (versi ${overview.sourceVersion})'}. '
     '${overview.heavyUseApplied ? 'Profil pemakaian berat: batas bawah interval dipakai sebagai batas terlewat. ' : ''}'
     'Selalu cek juga buku servis motor Anda.',
-    style: const TextStyle(fontSize: 11, color: AppPalette.muted),
+    style: TextStyle(fontSize: 11, color: context.palette.muted),
   ),
-);
+));
 
 /// Loads the motorcycle and its schedule overview together.
 Future<(Motorcycle, ScheduleOverview)> loadMotorSchedule(WidgetRef ref, String id) async {
@@ -227,8 +227,8 @@ class _ServiceScheduleScreenState extends _ReloadingState<ServiceScheduleScreen,
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Jadwal Servis', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Jadwal Servis', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () => open('/motorcycles/${_enc(widget.id)}/service/new'),
       icon: const Icon(Icons.add_task),
@@ -253,7 +253,7 @@ class _ServiceScheduleScreenState extends _ReloadingState<ServiceScheduleScreen,
               _heading('$title (${items.length})', subtitle: subtitle),
               _Card(
                 padding: EdgeInsets.zero,
-                border: status == 'overdue' ? AppPalette.danger.withValues(alpha: 0.4) : null,
+                border: status == 'overdue' ? context.palette.danger.withValues(alpha: 0.4) : null,
                 child: Column(children: [
                   for (final s in items) ...[
                     ScheduleRow(schedule: s, onTap: s.componentId == null ? null : () => open('$motorPath/components/${_enc(s.componentId!)}')),
@@ -269,7 +269,7 @@ class _ServiceScheduleScreenState extends _ReloadingState<ServiceScheduleScreen,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
             children: [
-              Text('${motor.title} · ${_km.format(motor.odometerKm ?? 0)} km', style: const TextStyle(color: AppPalette.muted)),
+              Text('${motor.title} · ${_km.format(motor.odometerKm ?? 0)} km', style: TextStyle(color: context.palette.muted)),
               section('Terlewat', 'overdue'),
               section('Jatuh tempo', 'due'),
               section('Berikutnya', 'upcoming'),
@@ -281,7 +281,7 @@ class _ServiceScheduleScreenState extends _ReloadingState<ServiceScheduleScreen,
                   child: Column(children: [
                     for (final s in overview.symptomChecks)
                       ListTile(
-                        leading: const Icon(Icons.visibility_outlined, color: AppPalette.primary),
+                        leading: Icon(Icons.visibility_outlined, color: context.palette.primary),
                         title: Text(s.title),
                         subtitle: Text(s.signs ?? 'Saat ada gejala'),
                         onTap: s.componentId == null ? null : () => open('$motorPath/components/${_enc(s.componentId!)}'),
@@ -429,8 +429,8 @@ class _RecordServiceScreenState extends _ReloadingState<RecordServiceScreen, (Mo
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Catat Servis', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Catat Servis', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     body: FutureBuilder<(Motorcycle, ScheduleOverview)>(
       future: future,
       builder: (context, snapshot) {
@@ -465,7 +465,7 @@ class _RecordServiceScreenState extends _ReloadingState<RecordServiceScreen, (Mo
                 children: [
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.calendar_today, color: AppPalette.primary),
+                    leading: Icon(Icons.calendar_today, color: context.palette.primary),
                     title: const Text('Tanggal servis'),
                     subtitle: Text(_day.format(_date)),
                     onTap: () async {
@@ -481,7 +481,7 @@ class _RecordServiceScreenState extends _ReloadingState<RecordServiceScreen, (Mo
             for (final g in orderedGroups) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-                child: Text(g, style: const TextStyle(fontWeight: FontWeight.w700, color: AppPalette.muted)),
+                child: Text(g, style: TextStyle(fontWeight: FontWeight.w700, color: context.palette.muted)),
               ),
               _Card(
                 padding: EdgeInsets.zero,
@@ -508,7 +508,7 @@ class _RecordServiceScreenState extends _ReloadingState<RecordServiceScreen, (Mo
             ),
             const SizedBox(height: 18),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(50)),
+              style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(50)),
               onPressed: _busy ? null : () => _save(motor, tasks),
               child: _busy ? const CircularProgressIndicator() : const Text('Simpan servis'),
             ),

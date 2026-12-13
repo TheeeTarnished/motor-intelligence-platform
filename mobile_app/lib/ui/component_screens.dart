@@ -8,7 +8,8 @@ import '../providers/app_providers.dart';
 import 'common.dart';
 import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
 import 'maintenance_screens.dart' show groupOrder;
-import 'motor_dashboard.dart' show AppBottomNav, AppPalette;
+import 'motor_dashboard.dart' show AppBottomNav;
+import 'app_theme.dart';
 
 /// Beranda "Ringkasan Komponen", Semua Komponen, Detail Komponen and Riwayat Komponen.
 /// Every number comes from GET /motorcycles/:id/components/status, which states its basis;
@@ -24,12 +25,12 @@ const _soonColor = Color(0xFF2563EB);
 /// Shown on Beranda at most.
 const homeComponentLimit = 5;
 
-Color componentStatusColor(String status) => switch (status) {
-  'replace' || 'overdue' => AppPalette.danger,
-  'check' => AppPalette.warning,
+Color componentStatusColor(BuildContext context, String status) => switch (status) {
+  'replace' || 'overdue' => context.palette.danger,
+  'check' => context.palette.warning,
   'soon' => _soonColor,
-  'good' => AppPalette.good,
-  _ => AppPalette.muted,
+  'good' => context.palette.good,
+  _ => context.palette.muted,
 };
 
 IconData componentIcon(String code) => switch (code) {
@@ -111,7 +112,7 @@ class ComponentStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = componentStatusColor(item.status);
+    final color = componentStatusColor(context, item.status);
     final percent = item.displayPercent;
     final detail = item.reasons.firstOrNull ?? remainingKmText(item);
     return InkWell(
@@ -126,7 +127,7 @@ class ComponentStatusRow extends StatelessWidget {
               Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),
               Text(item.statusLabel, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
-              if (detail != null) Text(detail, style: const TextStyle(color: AppPalette.muted, fontSize: 12)),
+              if (detail != null) Text(detail, style: TextStyle(color: context.palette.muted, fontSize: 12)),
             ]),
           ),
           if (percent != null) ...[
@@ -134,10 +135,10 @@ class ComponentStatusRow extends StatelessWidget {
             Column(children: [
               PercentRing(percent: percent.value, color: color),
               const SizedBox(height: 2),
-              Text(percent.isCondition ? 'kondisi' : 'sisa interval', style: const TextStyle(fontSize: 10, color: AppPalette.muted)),
+              Text(percent.isCondition ? 'kondisi' : 'sisa interval', style: TextStyle(fontSize: 10, color: context.palette.muted)),
             ]),
           ],
-          if (onTap != null) const Icon(Icons.chevron_right, color: AppPalette.muted),
+          if (onTap != null) Icon(Icons.chevron_right, color: context.palette.muted),
         ]),
       ),
     );
@@ -150,20 +151,20 @@ class _Box extends StatelessWidget {
   final EdgeInsets padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: context.palette.surface,
     clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: AppPalette.border)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: context.palette.border)),
     child: Padding(padding: padding, child: child),
   );
 }
 
-Widget _title(String text, {String? subtitle}) => Padding(
+Widget _title(String text, {String? subtitle}) => Builder(builder: (context) => Padding(
   padding: const EdgeInsets.fromLTRB(2, 20, 2, 10),
   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppPalette.primaryDark)),
-    if (subtitle != null) Text(subtitle, style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
+    Text(text, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.palette.heading)),
+    if (subtitle != null) Text(subtitle, style: TextStyle(fontSize: 12, color: context.palette.muted)),
   ]),
-);
+));
 
 /// Beranda: only components that need attention soon (max. 5, priority order), then "Lihat Semua Komponen".
 class ComponentSummaryPanel extends StatelessWidget {
@@ -181,15 +182,15 @@ class ComponentSummaryPanel extends StatelessWidget {
     if (!overview.reliable) {
       body = _Box(
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.menu_book_outlined, color: AppPalette.muted),
+          Icon(Icons.menu_book_outlined, color: context.palette.muted),
           const SizedBox(width: 12),
-          Expanded(child: Text(overview.message ?? 'Data perawatan untuk motor ini belum tersedia.', style: const TextStyle(color: AppPalette.muted))),
+          Expanded(child: Text(overview.message ?? 'Data perawatan untuk motor ini belum tersedia.', style: TextStyle(color: context.palette.muted))),
         ]),
       );
     } else if (items.isEmpty) {
       body = _Box(
         child: Row(children: [
-          const Icon(Icons.check_circle_outline, color: AppPalette.good),
+          Icon(Icons.check_circle_outline, color: context.palette.good),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -215,7 +216,7 @@ class ComponentSummaryPanel extends StatelessWidget {
       body,
       const SizedBox(height: 10),
       OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: AppPalette.primary),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: context.palette.primary),
         onPressed: () => onOpen(path),
         icon: const Icon(Icons.grid_view_rounded),
         label: Text(overview.attention.length > items.length
@@ -271,8 +272,8 @@ class _ComponentsScreenState extends _Reloading<ComponentsScreen, ComponentStatu
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Komponen Motor', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Komponen Motor', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     body: FutureBuilder<ComponentStatusOverview>(
       future: future,
       builder: (context, snapshot) {
@@ -307,7 +308,7 @@ class _ComponentsScreenState extends _Reloading<ComponentsScreen, ComponentStatu
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
             children: [
               Text('${overview.components.length} komponen sesuai jenis dan spesifikasi motor ini',
-                  style: const TextStyle(color: AppPalette.muted, fontSize: 12)),
+                  style: TextStyle(color: context.palette.muted, fontSize: 12)),
               if (attention.isNotEmpty) ...[
                 _title('Perlu perhatian', subtitle: 'Urut dari yang paling mendesak'),
                 _grid(attention),
@@ -316,11 +317,11 @@ class _ComponentsScreenState extends _Reloading<ComponentsScreen, ComponentStatu
                 _title(g),
                 _grid(groups[g]!),
               ],
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 16),
                 child: Text(
                   'Kondisi hanya muncul setelah inspeksi AI disimpan. Tanpa inspeksi, angka yang tampil adalah sisa interval servis dari sumber, bukan kondisi.',
-                  style: TextStyle(fontSize: 11, color: AppPalette.muted),
+                  style: TextStyle(fontSize: 11, color: context.palette.muted),
                 ),
               ),
             ],
@@ -338,14 +339,14 @@ class _ComponentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = componentStatusColor(item.status);
+    final color = componentStatusColor(context, item.status);
     final percent = item.displayPercent;
     return Material(
-      color: Colors.white,
+      color: context.palette.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: item.needsAttention ? color.withValues(alpha: 0.6) : AppPalette.border, width: item.needsAttention ? 1.5 : 1),
+        side: BorderSide(color: item.needsAttention ? color.withValues(alpha: 0.6) : context.palette.border, width: item.needsAttention ? 1.5 : 1),
       ),
       child: InkWell(
         onTap: onTap,
@@ -359,7 +360,7 @@ class _ComponentCard extends StatelessWidget {
             if (percent != null)
               Text.rich(TextSpan(children: [
                 TextSpan(text: '${percent.value}%', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
-                TextSpan(text: percent.isCondition ? '  kondisi' : '  sisa interval', style: const TextStyle(fontSize: 10, color: AppPalette.muted)),
+                TextSpan(text: percent.isCondition ? '  kondisi' : '  sisa interval', style: TextStyle(fontSize: 10, color: context.palette.muted)),
               ])),
             Text(item.statusLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
           ]),
@@ -409,8 +410,8 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Detail Komponen', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Detail Komponen', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     bottomNavigationBar: const AppBottomNav(index: 1),
     body: FutureBuilder<(Motorcycle, ComponentStatusOverview)>(
       future: future,
@@ -426,7 +427,7 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
                 : overview.message ?? 'Data perawatan untuk motor ini belum tersedia.')),
           ]);
         }
-        final color = componentStatusColor(item.status);
+        final color = componentStatusColor(context, item.status);
         final base = '/motorcycles/${_enc(widget.motorcycleId)}';
         final recordPath = '$base/service/new?component=${_enc(item.componentId)}${item.nextTask == null ? '' : '&task=${item.nextTask}'}';
         final replace = item.nextTask == 'replace';
@@ -440,8 +441,8 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(item.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppPalette.primaryDark)),
-                    if (item.group != null) Text(item.group!, style: const TextStyle(color: AppPalette.muted)),
+                    Text(item.name, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: context.palette.heading)),
+                    if (item.group != null) Text(item.group!, style: TextStyle(color: context.palette.muted)),
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -453,7 +454,7 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
               ]),
               if (item.description != null) ...[
                 const SizedBox(height: 10),
-                Text(item.description!, style: const TextStyle(color: AppPalette.muted)),
+                Text(item.description!, style: TextStyle(color: context.palette.muted)),
               ],
               const SizedBox(height: 16),
               _ConditionCard(item: item, color: color),
@@ -473,7 +474,7 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
                         const SizedBox(height: 4),
                         Text(item.recommendation!),
                         for (final reason in item.reasons)
-                          Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $reason', style: const TextStyle(fontSize: 12, color: AppPalette.muted))),
+                          Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $reason', style: TextStyle(fontSize: 12, color: context.palette.muted))),
                       ]),
                     ),
                   ]),
@@ -481,7 +482,7 @@ class _ComponentDetailScreenState extends _Reloading<ComponentDetailScreen, (Mot
               ],
               const SizedBox(height: 16),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppPalette.primary, minimumSize: const Size.fromHeight(50)),
+                style: FilledButton.styleFrom(backgroundColor: context.palette.primary, minimumSize: const Size.fromHeight(50)),
                 onPressed: () => open(recordPath),
                 icon: Icon(replace ? Icons.autorenew : Icons.add_task),
                 label: Text(replace ? 'Catat Penggantian' : 'Catat Servis'),
@@ -510,16 +511,16 @@ class _ConditionCard extends StatelessWidget {
   final ComponentStatus item;
   final Color color;
 
-  Widget _row(String label, String value, {String? note, Color? valueColor}) => Padding(
+  Widget _row(String label, String value, {String? note, Color? valueColor}) => Builder(builder: (context) => Padding(
     padding: const EdgeInsets.only(top: 12),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: Text(label, style: const TextStyle(color: AppPalette.muted))),
+        Expanded(child: Text(label, style: TextStyle(color: context.palette.muted))),
         Text(value, style: TextStyle(fontWeight: FontWeight.w700, color: valueColor)),
       ]),
-      if (note != null) Text(note, style: const TextStyle(fontSize: 11, color: AppPalette.muted)),
+      if (note != null) Text(note, style: TextStyle(fontSize: 11, color: context.palette.muted)),
     ]),
-  );
+  ));
 
   @override
   Widget build(BuildContext context) {
@@ -550,18 +551,18 @@ class _ConditionCard extends StatelessWidget {
           ),
         ] else
           Text(inspection?.stale == true || inspection == null ? 'Belum diperiksa' : 'Data belum cukup',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppPalette.muted)),
-        if (conditionNote != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(conditionNote, style: const TextStyle(fontSize: 12, color: AppPalette.muted))),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.palette.muted)),
+        if (conditionNote != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(conditionNote, style: TextStyle(fontSize: 12, color: context.palette.muted))),
         if (item.intervalPercent != null)
           _row('Sisa interval servis', '${item.intervalPercent}%${remaining == null ? '' : ' · $remaining'}',
               note: item.nextTaskLabel == null ? null : 'Menuju jadwal "${item.nextTaskLabel!.toLowerCase()} ${item.name.toLowerCase()}" dari sumber',
-              valueColor: item.remainingKm != null && item.remainingKm! < 0 ? AppPalette.danger : null)
+              valueColor: item.remainingKm != null && item.remainingKm! < 0 ? context.palette.danger : null)
         else if (item.schedules.isNotEmpty)
           _row('Sisa interval servis', 'Belum dapat dihitung', note: 'Catat servis atau penggantian terakhir komponen ini.'),
         if (item.intervalPercent != null && item.ridingWear != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(ridingWearNote(item.ridingWear!), style: const TextStyle(fontSize: 12, color: AppPalette.muted)),
+            child: Text(ridingWearNote(item.ridingWear!), style: TextStyle(fontSize: 12, color: context.palette.muted)),
           ),
         if (item.estimateDays != null)
           _row('Estimasi', '± ${item.estimateDays} hari lagi', note: 'Dari ${item.estimateBasis ?? 'riwayat odometer'}'),
@@ -586,15 +587,15 @@ class _InspectionCard extends StatelessWidget {
         Row(children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: AppPalette.primary, borderRadius: BorderRadius.circular(6)),
+            decoration: BoxDecoration(color: context.palette.primary, borderRadius: BorderRadius.circular(6)),
             child: const Text('AI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
           ),
           const SizedBox(width: 10),
           const Expanded(child: Text('AI Inspeksi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
           if (i != null && !i.stale) ...[
-            const Text('Selesai', style: TextStyle(color: AppPalette.good, fontSize: 12)),
+            Text('Selesai', style: TextStyle(color: context.palette.good, fontSize: 12)),
             const SizedBox(width: 4),
-            const Icon(Icons.check_circle, color: AppPalette.good, size: 18),
+            Icon(Icons.check_circle, color: context.palette.good, size: 18),
           ],
         ]),
         const SizedBox(height: 10),
@@ -607,17 +608,17 @@ class _InspectionCard extends StatelessWidget {
               if (i.odometerKm != null) 'di ${_km.format(i.odometerKm)} km',
               if (i.symptomPercent != null) 'skor gejala ${i.symptomPercent}%',
             ].join(' · '),
-            style: const TextStyle(fontSize: 12, color: AppPalette.muted),
+            style: TextStyle(fontSize: 12, color: context.palette.muted),
           ),
           if (i.stale)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('Komponen sudah diservis setelah inspeksi ini, jadi hasilnya tidak lagi dipakai.', style: TextStyle(color: AppPalette.warning)),
+              child: Text('Komponen sudah diservis setelah inspeksi ini, jadi hasilnya tidak lagi dipakai.', style: TextStyle(color: context.palette.warning)),
             ),
           if (i.recheck)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('Inspeksi sudah lebih dari 30 hari atau 1.000 km. Sebaiknya periksa ulang.', style: TextStyle(color: AppPalette.warning)),
+              child: Text('Inspeksi sudah lebih dari 30 hari atau 1.000 km. Sebaiknya periksa ulang.', style: TextStyle(color: context.palette.warning)),
             ),
           if (i.findings.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -627,7 +628,7 @@ class _InspectionCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Icon(Icons.chevron_right, size: 18, color: AppPalette.primary),
+                  Icon(Icons.chevron_right, size: 18, color: context.palette.primary),
                   const SizedBox(width: 4),
                   Expanded(child: Text(f)),
                 ]),
@@ -646,7 +647,7 @@ class _InspectionCard extends StatelessWidget {
           label: Text(i == null ? 'Mulai Inspeksi AI' : 'Periksa ulang'),
         ),
         const SizedBox(height: 6),
-        const Text('Pemeriksaan awal berdasarkan jawaban Anda, bukan pemeriksaan fisik oleh mekanik.', style: TextStyle(fontSize: 11, color: AppPalette.muted)),
+        Text('Pemeriksaan awal berdasarkan jawaban Anda, bukan pemeriksaan fisik oleh mekanik.', style: TextStyle(fontSize: 11, color: context.palette.muted)),
       ]),
     );
   }
@@ -698,7 +699,7 @@ class _TechnicalDetails extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('Sumber: ${source['reference'] ?? '-'}${source['version'] == null ? '' : ' (versi ${source['version']})'}',
-                    style: const TextStyle(fontSize: 11, color: AppPalette.muted)),
+                    style: TextStyle(fontSize: 11, color: context.palette.muted)),
               ),
           ],
         ),
@@ -725,8 +726,8 @@ class _ComponentHistoryScreenState extends _Reloading<ComponentHistoryScreen, Li
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppPalette.background,
-    appBar: AppBar(title: const Text('Riwayat Komponen', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: AppPalette.background),
+    backgroundColor: context.palette.background,
+    appBar: AppBar(title: const Text('Riwayat Komponen', style: TextStyle(fontWeight: FontWeight.w700)), centerTitle: true, backgroundColor: context.palette.background),
     body: FutureBuilder<List<ComponentHistoryEntry>>(
       future: future,
       builder: (context, snapshot) {
@@ -754,7 +755,7 @@ class _ComponentHistoryScreenState extends _Reloading<ComponentHistoryScreen, Li
                 return _Box(
                   padding: EdgeInsets.zero,
                   child: ListTile(
-                    leading: const CircleAvatar(backgroundColor: AppPalette.primary, child: Text('AI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+                    leading: CircleAvatar(backgroundColor: context.palette.primary, child: Text('AI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
                     title: Text('Inspeksi AI${e.verdictLabel == null ? '' : ' · ${e.verdictLabel}'}', style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text([meta, if (e.symptomPercent != null) 'Skor gejala ${e.symptomPercent}%', if (e.safetyWarning) 'Peringatan keselamatan']
                         .where((s) => s.isNotEmpty)
@@ -767,7 +768,7 @@ class _ComponentHistoryScreenState extends _Reloading<ComponentHistoryScreen, Li
               return _Box(
                 padding: EdgeInsets.zero,
                 child: ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0x1A0B3FB8), child: Icon(Icons.build_outlined, color: AppPalette.primary)),
+                  leading: CircleAvatar(backgroundColor: Color(0x1A0B3FB8), child: Icon(Icons.build_outlined, color: context.palette.primary)),
                   title: Text(e.title?.isNotEmpty == true ? e.title! : 'Servis', style: const TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text([meta, if (e.workshopName != null) e.workshopName!, if (e.notes != null) e.notes!].where((s) => s.isNotEmpty).join('\n')),
                   trailing: e.cost == null ? null : Text(_rupiah.format(e.cost)),

@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/api_client.dart';
@@ -116,7 +118,7 @@ class SectionTitle extends StatelessWidget {
           Text(
             subtitle!,
             style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(color: Colors.black54),
+                ?.copyWith(color: context.palette.muted),
           ),
         ],
       ],

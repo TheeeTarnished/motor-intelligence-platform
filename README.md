@@ -503,6 +503,12 @@ Keausan dari pola berkendara dan AI diagnosis (2026-12-11, branch `feature/trip-
 
 **Database:** migrasi aditif `20261211100000_diagnostic_riding_context` (1 kolom JSONB nullable). Backup sebelum migrasi: `backups/motor-intelligence-20261211-032047-pre-diagnostic-riding.dump`.
 
+Mode gelap dan terang (2026-12-11, branch `feature/dark-mode`, aplikasi Flutter saja):
+- **Pilihan di Profil → Tampilan:** Sistem (ikuti pengaturan HP, bawaan), Terang, atau Gelap. Pilihan disimpan di HP ini (`appearance.json` di folder data aplikasi), berlaku untuk semua akun, dan tidak menyentuh server.
+- **Warna:** didefinisikan di `mobile_app/lib/ui/app_theme.dart` (`AppColors`, set terang dan gelap). Layar membaca warna lewat `context.palette`, jadi langsung berganti saat mode diubah. Tema gelap: latar navy gelap, kartu navy, judul hampir putih, aksen biru lebih terang, status hijau/oranye/merah sedikit lebih terang.
+- **Login, Daftar, Verifikasi kode, Lupa kata sandi** tetap memakai desain terang yang sudah disetujui (`_keepLight` di `main.dart`).
+- **Tes:** `test/theme_mode_test.dart` (simpan dan muat pilihan, kontras warna, ganti mode lewat Profil) dan grup "dark mode" di `test/dashboard_screens_test.dart` (Beranda, Detail motor, Jadwal servis, Semua komponen, dan Detail komponen tanpa panel putih).
+
 Kebijakan lama simpan data (keputusan 2026-12-07, opsi A):
 - **Pemeriksaan AI yang tidak disimpan** (belum ditekan "Simpan hasil") dihapus otomatis 6 bulan setelah dimulai, beserta pertanyaan, jawaban, dan hasilnya. Pembersihan jalan saat API menyala dan sekali sehari (`apps/api/src/diagnostic/retention.ts`).
 - **Pemeriksaan AI yang disimpan** tetap ada karena dipakai untuk kondisi dan riwayat komponen, sampai pengguna menghapusnya sendiri (tombol hapus di Riwayat diagnosis, `DELETE /diagnostics/sessions/:id`) atau motornya dihapus.

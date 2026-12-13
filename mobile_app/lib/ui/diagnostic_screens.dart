@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import 'app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -365,9 +367,9 @@ class _DiagnosticInterviewScreenState
                 : const Text('Kirim jawaban & lanjut'),
           ),
           const SizedBox(height: 16),
-          const Text(
+          Text(
             'Pemeriksaan awal ini berdasarkan laporanmu dan bukan pengganti pemeriksaan mekanik.',
-            style: TextStyle(color: Colors.black54),
+            style: TextStyle(color: context.palette.muted),
           ),
         ],
       ),
@@ -573,12 +575,12 @@ class _DiagnosticResultScreenState
                     : const Icon(Icons.save_outlined),
                 label: const Text('Simpan hasil'),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 6, bottom: 8),
                 child: Text(
                   'Hasil yang belum disimpan tidak mengubah kondisi komponen.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                 ),
               ),
             ] else if (_saved == true)
@@ -688,8 +690,8 @@ class _ConditionVerdictCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text('Dari jawaban: ${symptomPercent is num ? '${(symptomPercent as num).round()}%' : 'belum cukup'}'),
             Text('Dari catatan servis: ${servicePercent is num ? '${(servicePercent as num).round()}%' : 'belum ada catatan bersumber'}'),
-            const Text('Persentase akhir memakai nilai yang lebih rendah. ≥70% masih bagus, 30–69% layak diganti, <30% harus diganti.',
-                style: TextStyle(fontSize: 11, color: Colors.black54)),
+            Text('Persentase akhir memakai nilai yang lebih rendah. ≥70% masih bagus, 30–69% layak diganti, <30% harus diganti.',
+                style: TextStyle(fontSize: 11, color: context.palette.muted)),
             if (summary != null && summary!.isNotEmpty) ...[
               const Divider(height: 22),
               Text(summary!),
@@ -697,7 +699,7 @@ class _ConditionVerdictCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               aiExplanation ? 'Penjelasan disusun oleh AI; persentase dan putusan dihitung oleh sistem.' : 'Tanpa analisis AI; dihitung dari jawaban dan catatan servis.',
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(fontSize: 11, color: context.palette.muted),
             ),
           ],
         ),
@@ -800,12 +802,12 @@ class _DiagnosticHistoryScreenState
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(bottom: 8),
                 child: Text(
                   'Pemeriksaan yang tidak disimpan otomatis dihapus setelah 6 bulan. '
                   'Yang disimpan tetap ada sampai kamu menghapusnya.',
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                 ),
               ),
               ...records.map((record) {
