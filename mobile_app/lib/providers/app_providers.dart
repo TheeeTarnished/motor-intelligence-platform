@@ -7,6 +7,7 @@ import '../data/auth_repository.dart';
 import '../data/models.dart';
 import '../data/motor_repository.dart';
 import '../data/token_store.dart';
+import '../trip/trip_controller.dart' show tripStorageFactoryProvider;
 
 final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
 final apiClientProvider = Provider<ApiClient>(
@@ -54,6 +55,24 @@ class AuthController extends AsyncNotifier<UserProfile?> {
     state = const AsyncLoading();
     await _repository.logout();
     state = const AsyncData(null);
+  }
+
+  /// Deletes the account; a wrong password throws and keeps the user signed in.
+  /// Afterwards the trips kept on this device for that user are removed too.
+  Future<void> deleteAccount(String password) async {
+    final userId = state.whenOrNull(data: (user) => user?.id);
+    await _repository.deleteAccount(password);
+    // Signing out first stops the trip tracker before its files are removed.
+    state = const AsyncData(null);
+    if (userId == null) return;
+    try {
+      final storage = ref.read(tripStorageFactoryProvider)(userId);
+      for (final key in await storage.keys()) {
+        await storage.remove(key);
+      }
+    } catch (_) {
+      // The account is already gone; leftover local files must not block sign-out.
+    }
   }
 
   Future<void> _run(Future<UserProfile> Function() action) async {

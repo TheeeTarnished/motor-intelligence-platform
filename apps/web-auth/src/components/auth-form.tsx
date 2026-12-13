@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AuthShell } from './auth-shell';
+import { DeleteAccount } from './delete-account';
 import {
   CodeInput, EMAIL_PATTERN, FormMessage, Icons, NETWORK_ERROR, PasswordField, PasswordMeter, Steps, TextField, postJson,
 } from './fields';
@@ -97,6 +98,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         <div className="badge success" aria-hidden="true">{Icons.check}</div>
         <h2>Login berhasil</h2>
         <p className="lead" role="status">Sesi Anda tersimpan dengan aman.</p>
+        <DeleteAccount />
       </AuthShell>
     );
   }

@@ -10,6 +10,7 @@ import '../data/motor_catalog.dart';
 import '../data/models.dart';
 import '../providers/app_providers.dart';
 import 'common.dart';
+import 'delete_account.dart';
 import 'diagnostic_screens.dart' show DiagnosticRouteArgs;
 import 'motor_dashboard.dart' show AppBottomNav;
 import 'user_avatar.dart';
@@ -1152,6 +1153,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             icon: const Icon(Icons.logout),
             label: const Text('Keluar'),
           ),
+          const SizedBox(height: 8),
+          DeleteAccountButton(onDeleted: () => context.go('/login')),
         ],
       ),
     );

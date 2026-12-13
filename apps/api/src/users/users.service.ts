@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { DEMO_EMAIL } from '../auth/auth.service';
 import { MAX_PHOTO_BYTES, detectImageType } from '../photos/photos.service';
 import { PrismaService } from '../common/prisma.service';
 import { UpdateMeDto } from './users.dto';
@@ -36,6 +38,24 @@ export class UsersService {
       data: { ...dto, name: dto.name?.trim() },
       select: userSelect,
     }));
+  }
+
+  /**
+   * Deletes the user row; the schema cascades motorcycles, history, trips, diagnostics,
+   * notifications, avatar and refresh tokens, and sets audit log actors to null.
+   * Access tokens stop working at once because JwtStrategy looks the user up on every request.
+   */
+  async deleteAccount(userId: string, password: string) {
+    const user = await this.prisma.db.user.findUnique({ where: { id: userId }, select: { email: true, passwordHash: true } });
+    if (!user) throw new NotFoundException();
+    if (user.email === DEMO_EMAIL) {
+      throw new ForbiddenException({ code: 'DEMO_ACCOUNT', message: 'Akun demo tidak dapat dihapus' });
+    }
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      throw new ForbiddenException({ code: 'INVALID_PASSWORD', message: 'Kata sandi salah' });
+    }
+    await this.prisma.db.user.delete({ where: { id: userId } });
+    return { deleted: true };
   }
 
   /** Same validation as service proof photos: JPG/PNG/WebP by content, max 5 MB. */

@@ -9,6 +9,7 @@ import { POST as demo } from '../src/app/api/auth/demo/route';
 import { POST as resendCode } from '../src/app/api/auth/resend-code/route';
 import { POST as forgotPassword } from '../src/app/api/auth/forgot-password/route';
 import { POST as resetPassword } from '../src/app/api/auth/reset-password/route';
+import { POST as deleteAccount } from '../src/app/api/auth/delete-account/route';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -196,5 +197,49 @@ describe('NestJS auth route proxies', () => {
     const wrong = await resetPassword(request('/api/auth/reset-password', { ...body, code: '000000' }));
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual({ message: 'Kode salah atau sudah kedaluwarsa' });
+  });
+
+  it('deletes the account with the access cookie and clears both cookies', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true, data: { deleted: true } }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await deleteAccount(request('/api/auth/delete-account', { password: 'rahasia123' }, 'mip_access_token=access-1; mip_refresh_token=refresh-1'));
+    expect(response.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://localhost:3001/api/v1/users/me');
+    expect(init.method).toBe('DELETE');
+    expect(init.headers.Authorization).toBe('Bearer access-1');
+    expect(JSON.parse(init.body)).toEqual({ password: 'rahasia123' });
+    const cookies = response.headers.getSetCookie().join('\n');
+    expect(cookies).toMatch(/mip_access_token=;/);
+    expect(cookies).toMatch(/mip_refresh_token=;/);
+  });
+
+  it('refreshes an expired access cookie before deleting', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(sessionResponse())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { deleted: true } }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await deleteAccount(request('/api/auth/delete-account', { password: 'rahasia123' }, 'mip_refresh_token=refresh-1'));
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3001/api/v1/auth/refresh');
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer access-token');
+  });
+
+  it('keeps the session and shows the API message on a wrong password', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      success: false, error: { code: 'INVALID_PASSWORD', message: 'Kata sandi salah' },
+    }), { status: 403 })));
+    const response = await deleteAccount(request('/api/auth/delete-account', { password: 'salah' }, 'mip_access_token=access-1'));
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ message: 'Kata sandi salah' });
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
+
+  it('asks to sign in again without any session cookie', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await deleteAccount(request('/api/auth/delete-account', { password: 'rahasia123' }));
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
